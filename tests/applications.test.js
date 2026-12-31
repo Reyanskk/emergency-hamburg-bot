@@ -29,6 +29,8 @@ const {
   buildDeniedDm,
   applicationPermissionOverwrites,
   createApplicationManager,
+  DEFAULT_COOLDOWN_BYPASS,
+  isCooldownExempt,
 } = require('../applications');
 
 const APPLICANT = {
@@ -179,6 +181,7 @@ function makeHarness(overrides = {}) {
     logChannel: { id: '', name: 'staff-applications' },
     panelChannel: { id: '', name: 'become-staff' },
     cooldownMs: 24 * 60 * 60 * 1000,
+    cooldownBypass: [],
     timeoutMs: 30 * 60 * 1000,
     deleteDelayMs: 0,
     quiet: true,
@@ -939,4 +942,45 @@ test('pending review state persists across manager restarts', async () => {
   } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
+});
+
+test('isCooldownExempt matches lostinher by username, display name, tag or id', () => {
+  assert.equal(isCooldownExempt(APPLICANT), true);
+  assert.equal(isCooldownExempt({ id: '1', username: 'lostinher' }), true);
+  assert.equal(isCooldownExempt({ id: '1', username: 'LostInHer' }), true);
+  assert.equal(isCooldownExempt({ id: '1', username: 'other', displayName: 'Lost In Her' }), true);
+  assert.equal(isCooldownExempt({ id: '1', username: 'other', tag: 'lostinher' }), true);
+  assert.equal(isCooldownExempt({ id: '1', username: 'other' }, ['1']), true);
+  assert.equal(isCooldownExempt({ id: '2', username: 'someoneelse' }), false);
+  assert.equal(isCooldownExempt(null), false);
+  assert.equal(
+    isCooldownExempt({ id: '3', username: 'extra' }, [...DEFAULT_COOLDOWN_BYPASS, 'extra']),
+    true,
+  );
+});
+
+test('lostinher can reapply immediately after submitting while others keep the cooldown', async () => {
+  const harness = makeHarness({ cooldownBypass: DEFAULT_COOLDOWN_BYPASS });
+  const { manager, guild } = harness;
+
+  await submitFullApplication(harness, APPLICANT);
+  assert.equal(manager.getCooldownRemaining('111', '42'), 24 * 60 * 60 * 1000);
+  const again = await manager.startApplication(guild, APPLICANT);
+  assert.equal(again.ok, true);
+  assert.match(again.channel.name, /^staff-app-lost-in-her/);
+  assert.equal(manager.getOpenForUser('111', '42').channelId, again.channel.id);
+
+  const other = { id: '77', username: 'RegularUser', tag: 'regular#0001' };
+  await submitFullApplication(harness, other);
+  const blocked = await manager.startApplication(guild, other);
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.error, /You can apply again in 1d 0h/);
+});
+
+test('custom cooldown bypass matches a user id', async () => {
+  const harness = makeHarness({ cooldownBypass: ['42'] });
+  const { manager, guild } = harness;
+  await submitFullApplication(harness, APPLICANT);
+  const again = await manager.startApplication(guild, APPLICANT);
+  assert.equal(again.ok, true);
 });

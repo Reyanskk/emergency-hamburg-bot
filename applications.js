@@ -138,6 +138,36 @@ function formatQuestion(question, index, total = APPLICATION_QUESTIONS.length) {
   return `**${index + 1}/${total}.** ${question.text}`;
 }
 
+const DEFAULT_COOLDOWN_BYPASS = ['lostinher'];
+
+function normalizeIdentity(value) {
+  return String(value ?? '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+// True when the member is exempt from the post-submission cooldown. Matches
+// user IDs, usernames, display names and tags ignoring case, spaces and
+// punctuation (so "lostinher", "Lost In Her" and "lostinher#0001" all match).
+function isCooldownExempt(user, bypassList = DEFAULT_COOLDOWN_BYPASS) {
+  if (!user) return false;
+  const candidates = [
+    user.id,
+    user.username,
+    user.globalName,
+    user.displayName,
+    user.tag,
+    user.nickname,
+  ]
+    .map(normalizeIdentity)
+    .filter(Boolean);
+  if (!candidates.length) return false;
+  const bypass = new Set((bypassList || []).map(normalizeIdentity).filter(Boolean));
+  return candidates.some((candidate) => bypass.has(candidate));
+}
+
 // Option 5 — Community / hype panel posted in #become-staff.
 function buildPanelPayload() {
   return {
@@ -479,6 +509,7 @@ class ApplicationManager {
     panelChannel = {},
     categoryId = '',
     cooldownMs = 24 * 60 * 60 * 1000,
+    cooldownBypass = DEFAULT_COOLDOWN_BYPASS,
     timeoutMs = 30 * 60 * 1000,
     deleteDelayMs = 5000,
     now = () => Date.now(),
@@ -490,6 +521,7 @@ class ApplicationManager {
     this.panelChannel = panelChannel || {};
     this.categoryId = categoryId || '';
     this.cooldownMs = cooldownMs;
+    this.cooldownBypass = cooldownBypass;
     this.timeoutMs = timeoutMs;
     this.deleteDelayMs = deleteDelayMs;
     this.now = now;
@@ -616,7 +648,9 @@ class ApplicationManager {
       this.save();
     }
 
-    const cooldown = this.getCooldownRemaining(guild.id, user.id);
+    const cooldown = isCooldownExempt(user, this.cooldownBypass)
+      ? 0
+      : this.getCooldownRemaining(guild.id, user.id);
     if (cooldown > 0) {
       return { ok: false, error: `You can apply again in ${formatDuration(cooldown)}.` };
     }
@@ -1090,6 +1124,9 @@ module.exports = {
   cleanAnswer,
   formatDuration,
   formatQuestion,
+  DEFAULT_COOLDOWN_BYPASS,
+  normalizeIdentity,
+  isCooldownExempt,
   buildPanelPayload,
   buildIntroMessage,
   buildQuestionMessage,

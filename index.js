@@ -1754,6 +1754,7 @@ async function start() {
     panelChannel: config.channels.becomeStaff,
     categoryId: config.applications.categoryId,
     cooldownMs: config.applications.cooldownMs,
+    cooldownBypass: config.applications.cooldownBypass,
     timeoutMs: config.applications.timeoutMs,
   });
 

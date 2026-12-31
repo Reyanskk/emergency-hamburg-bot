@@ -102,7 +102,7 @@ Rules:
 
 - Only the applicant's own messages in their private channel are accepted as answers. Each text answer must be non-empty and ≤ 1000 characters.
 - **One open application at a time** per member. Clicking Apply while one is open points to the existing channel.
-- **24-hour cooldown** after submitting (change with `STAFF_APPLICATION_COOLDOWN_HOURS`).
+- **24-hour cooldown** after submitting (change with `STAFF_APPLICATION_COOLDOWN_HOURS`). The user **lostinher** is always exempt (matched by username, display name or user ID ignoring case/spaces); add more exempt users in `STAFF_APPLICATION_COOLDOWN_BYPASS` (comma-separated usernames or IDs).
 - **30 minutes of inactivity** expires an abandoned application and closes its channel (change with `STAFF_APPLICATION_TIMEOUT_MINUTES`). Expired/cancelled applications do **not** count as submitted and do not trigger the cooldown.
 - **`/apply cancel`** cancels your own open application and deletes its channel.
 - Review decisions are stored for 30 days in `data/applications.json` (pending applications are kept until reviewed).
@@ -224,6 +224,7 @@ If a rank or division role is missing, `/setup run` lists it. Create it in **Ser
 | `STAFF_APPLICATION_CHANNEL_ID` / `STAFF_APPLICATION_CHANNEL_NAME` | optional | Where finished applications are posted; default name `staff-applications` (matches `📋・staff-applications`) |
 | `STAFF_APPLICATION_CATEGORY_ID` | optional | Category for applicant channels; default is the category of the become-staff channel |
 | `STAFF_APPLICATION_COOLDOWN_HOURS` | optional | Hours before a member can apply again after submitting; default `24` |
+| `STAFF_APPLICATION_COOLDOWN_BYPASS` | optional | Comma-separated usernames, display names or user IDs exempt from the cooldown. `lostinher` is always exempt |
 | `STAFF_APPLICATION_TIMEOUT_MINUTES` | optional | Inactivity minutes before an abandoned application expires; default `30` |
 | `DATA_DIR` | optional | Folder for `data/roles.json` and `data/applications.json`; defaults to `./data` |
 | `WEB_PORT` | optional | Port for the web panel (e.g. the port from Wispbyte's server Address). Falls back to `PORT` / `SERVER_PORT`. Panel starts only if a port **and** password are set |

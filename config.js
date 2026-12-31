@@ -38,6 +38,12 @@ function envNumber(name, fallback) {
 
 const applicationCooldownHours = envNumber('STAFF_APPLICATION_COOLDOWN_HOURS', 24);
 const applicationTimeoutMinutes = envNumber('STAFF_APPLICATION_TIMEOUT_MINUTES', 30);
+// Members who never get the post-submission cooldown. "lostinher" is exempt
+// by default; add more usernames, display names or user IDs in
+// STAFF_APPLICATION_COOLDOWN_BYPASS (comma-separated).
+const applicationCooldownBypass = [
+  ...new Set([...envList('STAFF_APPLICATION_COOLDOWN_BYPASS'), 'lostinher']),
+];
 
 // Web panel port: WEB_PORT wins, then PORT / SERVER_PORT (many hosts set these automatically).
 const webPortText = envText('WEB_PORT') || envText('PORT') || envText('SERVER_PORT');
@@ -181,6 +187,7 @@ const config = {
     cooldownMs: applicationCooldownHours * 60 * 60 * 1000,
     timeoutMinutes: applicationTimeoutMinutes,
     timeoutMs: applicationTimeoutMinutes * 60 * 1000,
+    cooldownBypass: applicationCooldownBypass,
   },
 
   tiers,

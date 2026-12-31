@@ -48,6 +48,7 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
    | `STAFF_APPLICATION_CHANNEL_ID` / `STAFF_APPLICATION_CHANNEL_NAME` | optional — where finished applications are posted; defaults to the `#staff-applications` channel |
    | `STAFF_APPLICATION_CATEGORY_ID` | optional — category for private applicant channels; default is the `become-staff` channel's category (`🪖・Become-Staff!`) |
    | `STAFF_APPLICATION_COOLDOWN_HOURS` | optional — cooldown after submitting an application; default `24` |
+   | `STAFF_APPLICATION_COOLDOWN_BYPASS` | optional — comma-separated usernames/IDs that skip the cooldown (`lostinher` is always exempt) |
    | `STAFF_APPLICATION_TIMEOUT_MINUTES` | optional — inactivity timeout for abandoned applications; default `30` |
    | `WEB_PORT` | optional — port for the web panel. Copy the number after `:` in the server's **Address** (e.g. `node.wispbyte.com:12345` → `12345`) |
    | `WEB_PASSWORD` | optional — a long secret password for the web panel (**secret**). The panel starts only when **both** `WEB_PORT` and `WEB_PASSWORD` are set |
@@ -112,7 +113,7 @@ The bot can also serve a small **password-protected website** that lets you send
 
 1. The console should show `Logged in as <bot name>` and `Registered 10 slash commands in guild <GUILD_ID>`.
    If the web panel is configured, it should also show `Web panel listening on http://localhost:<WEB_PORT>`.
-2. Run `/version` in the server — it should show **v1.4.0**.
+2. Run `/version` in the server — it should show **v1.4.1**.
 3. Run `/setup run` (Manage Server). It should report:
    - rank roles linked (nothing created for ranks/divisions),
    - the six infraction roles **Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3** linked/created in red (`#DC2626`).
