@@ -90,7 +90,7 @@ Every member keeps exactly **one** rank role and the matching team/division role
 - You must outrank the target (your highest role must be higher than theirs) and you cannot grant a role at or above your own highest role.
 - **Ownership Team** rank changes are reserved for the server owner.
 - You cannot promote/demote/infract yourself, the bot, or the server owner.
-- The bot itself needs **Manage Roles**, and its role must sit **above every rank, division and infraction role** it has to add or remove.
+- The bot itself needs **Manage Roles**, and its **highest role** must sit **above every rank, division and infraction role** it has to add or remove. **Administrator does not bypass role hierarchy** — a low role with Administrator still cannot manage higher roles; drag the bot's highest role above `Owner ♛` (top of the staff list).
 
 ---
 
