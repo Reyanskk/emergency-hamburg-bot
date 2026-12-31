@@ -53,53 +53,6 @@ function basePayload(payload) {
   return base;
 }
 
-// Discord REST calls should never leave a command stuck on "thinking…".
-function withTimeout(promise, ms, label) {
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)),
-      ms,
-    );
-    if (typeof timer.unref === 'function') timer.unref();
-  });
-  return Promise.race([Promise.resolve(promise), timeout]).finally(() => clearTimeout(timer));
-}
-
-const REST_TIMEOUT_MS = 15000;
-const DEFER_WATCHDOG_MS = 30000;
-
-// Defer ephemerally and arm a watchdog: if the handler has not replied after
-// 30 seconds (e.g. Discord REST stalled), the user still gets an error embed
-// instead of "thinking…" forever. A normal reply sets interaction.replied and
-// makes the watchdog a no-op.
-async function deferEphemeral(interaction, watchdogMs = DEFER_WATCHDOG_MS) {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const timer = setTimeout(async () => {
-    if (interaction.replied) return;
-    console.warn(
-      `/${interaction.commandName} did not finish within ${Math.round(watchdogMs / 1000)}s — sending timeout reply.`,
-    );
-    try {
-      await withTimeout(
-        interaction.editReply({
-          embeds: [
-            errorEmbed(
-              `This command took longer than ${Math.round(watchdogMs / 1000)} seconds and was stopped. Check the bot console for the error.`,
-            ),
-          ],
-          allowedMentions: { parse: [] },
-        }),
-        REST_TIMEOUT_MS,
-        'timeout reply',
-      );
-    } catch (error) {
-      console.warn('Could not send timeout reply:', error.message);
-    }
-  }, watchdogMs);
-  if (typeof timer.unref === 'function') timer.unref();
-}
-
 async function replyPrivate(interaction, payload) {
   const base = basePayload(payload);
   try {
@@ -135,12 +88,7 @@ async function handleInteractionError(interaction, error) {
 
 async function getMember(guild, userId) {
   const id = String(userId);
-  return (
-    guild.members.cache.get(id) ||
-    (await withTimeout(guild.members.fetch(id), REST_TIMEOUT_MS, 'member fetch').catch(
-      () => null,
-    ))
-  );
+  return guild.members.cache.get(id) || (await guild.members.fetch(id).catch(() => null));
 }
 
 function memberTag(user) {
@@ -165,14 +113,10 @@ async function sendGuildLog(guild, kind, embed, targetUserId) {
     return { ok: false, reason: `${logChannelLabel(target)} was not found` };
   }
   try {
-    await withTimeout(
-      channel.send({
-        embeds: [embed],
-        allowedMentions: { parse: [], users: targetUserId ? [String(targetUserId)] : [] },
-      }),
-      REST_TIMEOUT_MS,
-      'log channel post',
-    );
+    await channel.send({
+      embeds: [embed],
+      allowedMentions: { parse: [], users: targetUserId ? [String(targetUserId)] : [] },
+    });
     return { ok: true, channelId: channel.id };
   } catch (error) {
     console.warn(`Could not post in ${logChannelLabel(target)}:`, error.message);
@@ -565,17 +509,13 @@ async function ensureInfractionRoles(interaction, guild, linkedState) {
   for (const entry of linkedState.infractions) {
     if (entry.role) continue;
     try {
-      const role = await withTimeout(
-        guild.roles.create({
-          name: entry.name,
-          color: config.colors.error,
-          hoist: false,
-          mentionable: false,
-          reason,
-        }),
-        REST_TIMEOUT_MS,
-        'role create',
-      );
+      const role = await guild.roles.create({
+        name: entry.name,
+        color: config.colors.error,
+        hoist: false,
+        mentionable: false,
+        reason,
+      });
       ranks.setRoleId(guild.id, entry.key, role.id);
       result.created.push(role);
     } catch (error) {
@@ -597,11 +537,7 @@ async function ensureInfractionRoles(interaction, guild, linkedState) {
       continue;
     }
     try {
-      await withTimeout(
-        entry.role.edit({ color: config.colors.error, reason }),
-        REST_TIMEOUT_MS,
-        'role recolour',
-      );
+      await entry.role.edit({ color: config.colors.error, reason });
       result.recoloured.push(entry.role);
     } catch (error) {
       result.failed.push({ name: entry.name, error: error.message });
@@ -612,7 +548,7 @@ async function ensureInfractionRoles(interaction, guild, linkedState) {
 }
 
 async function handleSetupRun(interaction, guild) {
-  await deferEphemeral(interaction);
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const { state: linkedState, missing } = ranks.linkGuildRoles(guild);
   const infractionResult = await ensureInfractionRoles(interaction, guild, linkedState);
@@ -853,7 +789,7 @@ async function handleSetupStatus(interaction, guild) {
 }
 
 async function handleSetupSync(interaction, guild) {
-  await deferEphemeral(interaction);
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const me = guild.members.me;
   if (!me || !me.permissions.has(PermissionFlagsBits.ManageRoles)) {
@@ -894,7 +830,7 @@ async function handleSetupSync(interaction, guild) {
   let members;
   let fetchNote = '';
   try {
-    members = await withTimeout(guild.members.fetch(), 25000, 'member list fetch');
+    members = await guild.members.fetch();
   } catch (error) {
     members = guild.members.cache;
     fetchNote = `Could not fetch every member (${error.message}); only cached members were checked.`;
@@ -930,20 +866,8 @@ async function handleSetupSync(interaction, guild) {
     }
 
     try {
-      if (changes.addRoleIds.length) {
-        await withTimeout(
-          member.roles.add(changes.addRoleIds, reason),
-          REST_TIMEOUT_MS,
-          'role add',
-        );
-      }
-      if (changes.removeRoleIds.length) {
-        await withTimeout(
-          member.roles.remove(changes.removeRoleIds, reason),
-          REST_TIMEOUT_MS,
-          'role remove',
-        );
-      }
+      if (changes.addRoleIds.length) await member.roles.add(changes.addRoleIds, reason);
+      if (changes.removeRoleIds.length) await member.roles.remove(changes.removeRoleIds, reason);
       updated += 1;
     } catch (error) {
       failed += 1;
@@ -1021,11 +945,7 @@ async function handleSetupCommand(interaction) {
 async function replyEdit(interaction, payload) {
   const base = basePayload(payload);
   try {
-    return await withTimeout(
-      interaction.editReply(base),
-      REST_TIMEOUT_MS,
-      'interaction reply',
-    );
+    return await interaction.editReply(base);
   } catch (error) {
     console.warn('Could not edit interaction reply:', error.message);
     return null;
@@ -1039,7 +959,7 @@ async function handlePromoteDemote(interaction, direction) {
     return;
   }
 
-  await deferEphemeral(interaction);
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const verb = direction === 'promote' ? 'promote' : 'demote';
   const pastVerb = direction === 'promote' ? 'promoted' : 'demoted';
@@ -1196,20 +1116,8 @@ async function handlePromoteDemote(interaction, direction) {
   );
 
   try {
-    if (change.addRoleIds.length) {
-      await withTimeout(
-        target.roles.add(change.addRoleIds, auditReason),
-        REST_TIMEOUT_MS,
-        'role add',
-      );
-    }
-    if (change.removeRoleIds.length) {
-      await withTimeout(
-        target.roles.remove(change.removeRoleIds, auditReason),
-        REST_TIMEOUT_MS,
-        'role remove',
-      );
-    }
+    if (change.addRoleIds.length) await target.roles.add(change.addRoleIds, auditReason);
+    if (change.removeRoleIds.length) await target.roles.remove(change.removeRoleIds, auditReason);
   } catch (error) {
     console.error(`Failed to ${verb} ${target.user?.tag || target.id}:`, error);
     await replyEdit(
@@ -1218,10 +1126,6 @@ async function handlePromoteDemote(interaction, direction) {
     );
     return;
   }
-
-  console.log(
-    `[${direction}] ${memberTag(interaction.user)} ${pastVerb} ${memberTag(target.user)} (${roleMention(change.currentRank)} -> ${roleMention(change.targetRank)})`,
-  );
 
   const removedBelowLowest = direction === 'demote' && !change.targetRank;
   const title =
@@ -1297,7 +1201,7 @@ async function handleInfract(interaction) {
     return;
   }
 
-  await deferEphemeral(interaction);
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const targetUser = interaction.options.getUser('user', true);
   const chosenKey = interaction.options.getString('type') || null;
@@ -1432,20 +1336,8 @@ async function handleInfract(interaction) {
   );
 
   try {
-    if (change.addRoleIds.length) {
-      await withTimeout(
-        target.roles.add(change.addRoleIds, auditReason),
-        REST_TIMEOUT_MS,
-        'role add',
-      );
-    }
-    if (change.removeRoleIds.length) {
-      await withTimeout(
-        target.roles.remove(change.removeRoleIds, auditReason),
-        REST_TIMEOUT_MS,
-        'role remove',
-      );
-    }
+    if (change.addRoleIds.length) await target.roles.add(change.addRoleIds, auditReason);
+    if (change.removeRoleIds.length) await target.roles.remove(change.removeRoleIds, auditReason);
   } catch (error) {
     console.error(`Failed to infract ${target.user?.tag || target.id}:`, error);
     await replyEdit(
@@ -1454,10 +1346,6 @@ async function handleInfract(interaction) {
     );
     return;
   }
-
-  console.log(
-    `[infract] ${memberTag(interaction.user)} gave ${memberTag(target.user)} ${change.target.name}`,
-  );
 
   const embed = {
     color: config.colors.error,
@@ -1613,9 +1501,6 @@ async function start() {
 
   client.on(Events.InteractionCreate, async (interaction) => {
     if (!interaction.isChatInputCommand()) return;
-    console.log(
-      `[command] /${interaction.commandName} by ${memberTag(interaction.user)} in guild ${interaction.guildId || 'DM'}`,
-    );
     try {
       await handleCommand(interaction);
     } catch (error) {

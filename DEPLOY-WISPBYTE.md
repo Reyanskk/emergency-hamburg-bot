@@ -64,7 +64,7 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
 ## 4. Verify
 
 1. The console should show `Logged in as <bot name>` and `Registered 9 slash commands in guild <GUILD_ID>`.
-2. Run `/version` in the server — it should show **v1.1.1**.
+2. Run `/version` in the server — it should show **v1.1.0**.
 3. Run `/setup run` (Manage Server). It should report:
    - rank roles linked (nothing created for ranks/divisions),
    - the six infraction roles **Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3** linked/created in red (`#DC2626`).
@@ -84,8 +84,7 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
 - **`GUILD_ID ... is not one of the bot’s servers`** — invite the bot to the server first (step 1), or fix `GUILD_ID`.
 - **Slash commands missing** — wait a few seconds and check the console for `Registered … slash commands`; guild commands register on startup.
 - **`I need Manage Roles`** — give the bot role **Manage Roles** (re-open the invite link to update permissions).
-- **`My role is not higher than ...` / `I cannot manage ... because my role is not above it`** — in **Server Settings → Roles**, drag the bot's **highest role** above every rank, division and infraction role. **Administrator does not bypass role hierarchy** — a bot can only add/remove roles below its highest role, even with Administrator. (Giving the bot a low role with Administrator is not enough; the bot's top role itself must be moved up.)
-- **A command stays on “thinking…”** — the bot now stops any stalled Discord call after 15s and sends a timeout message at 30s instead of waiting forever. Check the Wispbyte console: it logs `[command] /name by user` and the exact error. If the console shows no `[command]` line at all, the bot is offline/not receiving interactions — restart it from the console.
+- **`My role is not higher than ...`** — in **Server Settings → Roles**, drag the bot's role above every rank, division and infraction role.
 - **`The role for ... was not found`** — create that rank/division role with the exact name from the README (emoji/punctuation ignored), or rename it in `config.js`, then run `/setup run` again. Infraction roles are created automatically by `/setup run` when the bot has Manage Roles.
 - **Infraction role colour not red / not created** — make sure the bot's role is above the infraction roles and has **Manage Roles**, then run `/setup run` again.
 - **`Could not post in #promotions` / `#infractions`** — create the channel with that name (or set `PROMOTIONS_CHANNEL_ID` / `INFRACTIONS_CHANNEL_ID`), and give the bot **View Channel**, **Send Messages** and **Embed Links** in it. The rank change itself still succeeds.
