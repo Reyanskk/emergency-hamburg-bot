@@ -67,7 +67,7 @@ Every member keeps exactly **one** rank role and the matching team/division role
 - Channels are found by name with `#`, case, emoji and punctuation ignored, so `#promotions` and `#infractions` work out of the box.
 - Override with `PROMOTIONS_CHANNEL_ID` / `INFRACTIONS_CHANNEL_ID` (IDs win), or `PROMOTIONS_CHANNEL_NAME` / `INFRACTIONS_CHANNEL_NAME`.
 - The bot needs **View Channel**, **Send Messages** and **Embed Links** in both channels. If a channel is missing, the command still works and the private reply tells you the log could not be posted; `/setup status` also lists both log channels.
-- The public post pings only the promoted/demoted member.
+- The public post pings the promoted/demoted member: the mention is in the message text (Discord does not notify mentions placed only inside an embed), while all other user, role and `@everyone` mentions stay disabled.
 
 ---
 

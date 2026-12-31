@@ -8,6 +8,7 @@ const {
   isUsableTextChannel,
   findLogChannel,
   logChannelLabel,
+  buildLogMessage,
 } = require('../channels');
 
 function fakeChannel(id, name, type = 0) {
@@ -66,4 +67,28 @@ test('logChannelLabel shows a mention for IDs and #name for names', () => {
   assert.equal(logChannelLabel({ id: '123', name: 'promotions' }), '<#123>');
   assert.equal(logChannelLabel({ id: '', name: 'promotions' }), '#promotions');
   assert.equal(logChannelLabel({ id: '', name: '#promotions' }), '#promotions');
+});
+
+test('buildLogMessage pings the target member from content and blocks every other mention', () => {
+  const embed = {
+    title: '✅ Promotion',
+    description: '<@555> was promoted from <@&1> to <@&2>.',
+  };
+  const payload = buildLogMessage(embed, '555');
+
+  assert.equal(payload.content, '<@555>');
+  assert.deepEqual(payload.embeds, [embed]);
+  assert.deepEqual(payload.allowedMentions, { parse: [], users: ['555'] });
+
+  // A numeric ID is normalised to a string mention.
+  assert.equal(buildLogMessage(embed, 987654321).content, '<@987654321>');
+});
+
+test('buildLogMessage without a target user sends no content and allows no mentions', () => {
+  const embed = { title: 'Log' };
+  const payload = buildLogMessage(embed);
+
+  assert.equal('content' in payload, false);
+  assert.deepEqual(payload.embeds, [embed]);
+  assert.deepEqual(payload.allowedMentions, { parse: [], users: [] });
 });

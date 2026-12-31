@@ -50,10 +50,24 @@ function logChannelLabel(target) {
   return `#${String(target.name ?? '').replace(/^#+/, '')}`;
 }
 
+// Message payload for /promote and /demote logs. The member is mentioned in
+// `content` because Discord only notifies mentions that are not inside an
+// embed; every other user/role/everyone mention stays disabled.
+function buildLogMessage(embed, targetUserId) {
+  const id = targetUserId ? String(targetUserId) : '';
+  const payload = {
+    embeds: [embed],
+    allowedMentions: { parse: [], users: id ? [id] : [] },
+  };
+  if (id) payload.content = `<@${id}>`;
+  return payload;
+}
+
 module.exports = {
   TEXT_CHANNEL_TYPES,
   normalizeChannelName,
   isUsableTextChannel,
   findLogChannel,
   logChannelLabel,
+  buildLogMessage,
 };

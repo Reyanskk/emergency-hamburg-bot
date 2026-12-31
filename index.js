@@ -15,7 +15,7 @@ const {
 
 const config = require('./config');
 const ranks = require('./ranks');
-const { findLogChannel, logChannelLabel } = require('./channels');
+const { findLogChannel, logChannelLabel, buildLogMessage } = require('./channels');
 const { startWebServer } = require('./web');
 const { version: BOT_VERSION } = require('./package.json');
 
@@ -138,10 +138,7 @@ async function sendGuildLog(guild, kind, embed, targetUserId) {
     return { ok: false, reason: `${logChannelLabel(target)} was not found` };
   }
   try {
-    await channel.send({
-      embeds: [embed],
-      allowedMentions: { parse: [], users: targetUserId ? [String(targetUserId)] : [] },
-    });
+    await channel.send(buildLogMessage(embed, targetUserId));
     return { ok: true, channelId: channel.id };
   } catch (error) {
     console.warn(`Could not post in ${logChannelLabel(target)}:`, error.message);
