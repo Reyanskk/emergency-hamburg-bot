@@ -1,0 +1,131 @@
+'use strict';
+
+require('dotenv').config();
+
+const path = require('path');
+
+function envText(name, fallback = '') {
+  const value = String(process.env[name] ?? '').trim();
+  return value || fallback;
+}
+
+function envId(name, fallback = '') {
+  const value = envText(name, fallback);
+  return /^\d+$/.test(value) ? value : '';
+}
+
+function envList(name) {
+  return envText(name)
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+// Team / division tiers, in the order they appear in the rank chain.
+// Ownership Team has no division role; the other three each have one role.
+const tiers = {
+  ownership: {
+    key: 'ownership',
+    label: 'Ownership Team',
+    emoji: '👑',
+    color: 0xf59e0b,
+    roleName: null,
+  },
+  highRank: {
+    key: 'highRank',
+    label: 'High Rank Team',
+    emoji: '🏆',
+    color: 0x8b5cf6,
+    roleName: envText('HIGH_RANK_ROLE_NAME', 'High Rank Team'),
+  },
+  administration: {
+    key: 'administration',
+    label: 'Administration Division',
+    emoji: '⚜️',
+    color: 0x3b82f6,
+    roleName: envText('ADMIN_DIVISION_ROLE_NAME', 'Administration Division'),
+  },
+  moderation: {
+    key: 'moderation',
+    label: 'Moderation Division',
+    emoji: '🛡️',
+    color: 0x10b981,
+    roleName: envText('MOD_DIVISION_ROLE_NAME', 'Moderation Division'),
+  },
+};
+
+// Rank chain from HIGHEST to LOWEST.
+// /promote moves one step up this list; /demote moves one step down.
+// Members keep exactly one rank role; the matching tier role is assigned too.
+//
+// Role matching ignores case, spaces, punctuation and emoji, so the names
+// below match existing roles such as "Co-Owner ♛" or "Executive Director".
+const rankChain = [
+  // 👑 Ownership Team
+  { key: 'owner', name: 'Owner ♛ ♛', tier: 'ownership' },
+  { key: 'coOwner', name: 'Co - Owner ♛', tier: 'ownership' },
+  { key: 'ownersAssistant', name: 'Owner’s Assistant ♛ ♛', tier: 'ownership' },
+
+  // 🏆 High Rank Team
+  { key: 'executiveDirector', name: 'Executive Director 🛡️', tier: 'highRank' },
+  { key: 'director', name: 'Director 🛡️', tier: 'highRank' },
+  { key: 'deputyDirector', name: 'Deputy Director 🛡️', tier: 'highRank' },
+  { key: 'coo', name: 'Chief Operating Officer 🛡️', tier: 'highRank' },
+  { key: 'operationsManager', name: 'Operations Manager 🛡️', tier: 'highRank' },
+  { key: 'communityManager', name: 'Community Manager 🛡️', tier: 'highRank' },
+  { key: 'generalManager', name: 'General Manager 🛡️', tier: 'highRank' },
+  { key: 'manager', name: 'Manager 🛡️', tier: 'highRank' },
+  { key: 'assistantManager', name: 'Assistant Manager 🛡️', tier: 'highRank' },
+  { key: 'supervisor', name: 'Supervisor 🛡️', tier: 'highRank' },
+  { key: 'assistantSupervisor', name: 'Assistant Supervisor 🛡️', tier: 'highRank' },
+
+  // ⚜️ Administration Division
+  { key: 'headAdministrator', name: 'Head Administrator 🛡️', tier: 'administration' },
+  { key: 'leadAdministrator', name: 'Lead Administrator 🛡️', tier: 'administration' },
+  { key: 'administrator', name: 'Administrator 🛡️', tier: 'administration' },
+  { key: 'juniorAdministrator', name: 'Junior Administrator 🛡️', tier: 'administration' },
+
+  // 🛡️ Moderation Division
+  { key: 'headModerator', name: 'Head Moderator 🛡️', tier: 'moderation' },
+  { key: 'leadModerator', name: 'Lead Moderator 🛡️', tier: 'moderation' },
+  { key: 'seniorModerator', name: 'Senior Moderator 🛡️', tier: 'moderation' },
+  { key: 'juniorModerator', name: 'Junior Moderator 🛡️', tier: 'moderation' },
+  { key: 'trialModerator', name: 'Trial Moderator 🛡️', tier: 'moderation' },
+];
+
+// Staff infractions, from first (lowest) to last (highest). /infract gives the
+// next role in this order by default. /setup run creates any missing infraction
+// roles and gives every one of them the same red colour (colors.error).
+const infractions = [
+  { key: 'warning1', name: 'Warning 1' },
+  { key: 'warning2', name: 'Warning 2' },
+  { key: 'warning3', name: 'Warning 3' },
+  { key: 'strike1', name: 'Strike 1' },
+  { key: 'strike2', name: 'Strike 2' },
+  { key: 'strike3', name: 'Strike 3' },
+];
+
+const config = {
+  token: envText('DISCORD_TOKEN'),
+  clientId: envId('CLIENT_ID'),
+  guildId: envId('GUILD_ID'),
+  dataDir: envText('DATA_DIR') ? path.resolve(envText('DATA_DIR')) : path.join(__dirname, 'data'),
+
+  colors: {
+    accent: 0x2563eb,
+    success: 0x16a34a,
+    error: 0xdc2626,
+    warning: 0xf59e0b,
+    neutral: 0x64748b,
+  },
+
+  tiers,
+  rankChain,
+  infractions,
+
+  // Extra roles (besides Ownership Team ranks and High Rank Team) that may
+  // use /promote and /demote. Comma-separated role names in MANAGER_ROLE_NAMES.
+  managerRoleNames: envList('MANAGER_ROLE_NAMES'),
+};
+
+module.exports = config;

@@ -1,0 +1,1449 @@
+'use strict';
+
+const {
+  Client,
+  GatewayIntentBits,
+  Events,
+  REST,
+  Routes,
+  SlashCommandBuilder,
+  PermissionFlagsBits,
+  ActivityType,
+  MessageFlags,
+  version: discordJsVersion,
+} = require('discord.js');
+
+const config = require('./config');
+const ranks = require('./ranks');
+const { version: BOT_VERSION } = require('./package.json');
+
+let client = null;
+
+// ---------------------------------------------------------------------------
+// Small shared helpers
+// ---------------------------------------------------------------------------
+
+function textEmbed(description, extra = {}) {
+  return { color: config.colors.accent, description, ...extra };
+}
+
+function errorEmbed(description) {
+  return { color: config.colors.error, description: `❌ ${description}` };
+}
+
+function successEmbed(description, extra = {}) {
+  return { color: config.colors.success, description, ...extra };
+}
+
+function warningEmbed(description, extra = {}) {
+  return { color: config.colors.warning, description, ...extra };
+}
+
+function truncate(text, max) {
+  const value = String(text ?? '');
+  if (value.length <= max) return value;
+  if (max <= 1) return value.slice(0, max);
+  return `${value.slice(0, max - 1)}…`;
+}
+
+function basePayload(payload) {
+  const base = typeof payload === 'string' ? { embeds: [textEmbed(payload)] } : { ...payload };
+  if (!base.allowedMentions) base.allowedMentions = { parse: [] };
+  return base;
+}
+
+async function replyPrivate(interaction, payload) {
+  const base = basePayload(payload);
+  try {
+    if (interaction.deferred) return await interaction.editReply(base);
+    if (interaction.replied) {
+      return await interaction.followUp({ ...base, flags: MessageFlags.Ephemeral });
+    }
+    return await interaction.reply({ ...base, flags: MessageFlags.Ephemeral });
+  } catch (error) {
+    console.warn('Could not send interaction reply:', error.message);
+    return null;
+  }
+}
+
+async function handleInteractionError(interaction, error) {
+  console.error('Command failed:', error);
+  if (!interaction.isRepliable?.()) return;
+  const payload = {
+    embeds: [errorEmbed('Something went wrong while running that command. Please try again.')],
+    allowedMentions: { parse: [] },
+  };
+  try {
+    if (interaction.deferred) await interaction.editReply(payload);
+    else if (interaction.replied) {
+      await interaction.followUp({ ...payload, flags: MessageFlags.Ephemeral });
+    } else {
+      await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
+    }
+  } catch {
+    // Nothing else to do if Discord rejects the follow-up too.
+  }
+}
+
+async function getMember(guild, userId) {
+  const id = String(userId);
+  return guild.members.cache.get(id) || (await guild.members.fetch(id).catch(() => null));
+}
+
+function memberTag(user) {
+  return user?.tag || user?.username || 'unknown';
+}
+
+function roleMention(entry) {
+  if (!entry) return 'No rank';
+  return entry.roleId ? `<@&${entry.roleId}>` : `\`${entry.name}\` (role not linked)`;
+}
+
+function tierMention(tier) {
+  if (!tier) return 'None';
+  if (tier.roleId) return `<@&${tier.roleId}>`;
+  return `${tier.emoji} ${tier.label} (no division role)`;
+}
+
+// ---------------------------------------------------------------------------
+// Permissions
+// ---------------------------------------------------------------------------
+
+function canUseSetup(member, guild) {
+  if (!member || !guild) return false;
+  if (member.id === guild.ownerId) return true;
+  return Boolean(member.permissions?.has(PermissionFlagsBits.ManageGuild));
+}
+
+function canManageRanks(member, guild, state) {
+  if (!member || !guild) return false;
+  if (member.id === guild.ownerId) return true;
+  if (member.permissions?.has(PermissionFlagsBits.ManageRoles)) return true;
+
+  const held = (roleId) => Boolean(roleId && member.roles?.cache?.has(roleId));
+
+  // Ownership Team ranks are managers.
+  if (state.chain.some((entry) => entry.tier === 'ownership' && held(entry.roleId))) {
+    return true;
+  }
+  // High Rank Team role (or any individual High Rank Team rank) is a manager.
+  if (held(state.tiers.highRank?.roleId)) return true;
+  if (state.chain.some((entry) => entry.tier === 'highRank' && held(entry.roleId))) {
+    return true;
+  }
+  // Extra roles listed in MANAGER_ROLE_NAMES.
+  for (const name of config.managerRoleNames) {
+    const role = ranks.findRoleByName(guild, name);
+    if (role && member.roles?.cache?.has(role.id)) return true;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Embed builders
+// ---------------------------------------------------------------------------
+
+function buildHelpEmbed() {
+  return {
+    color: config.colors.accent,
+    title: '🚨 Emergency Hamburg — Rank Chain Bot',
+    description: 'Promote and demote staff through the server rank chain. Division roles are updated automatically.',
+    fields: [
+      {
+        name: 'Rank & infraction commands',
+        value: [
+          '`/promote user [reason]` — move a member one rank **up**',
+          '`/demote user [reason]` — move a member one rank **down**',
+          '`/infract user [type] [reason]` — give the next infraction role (or a specific one)',
+          '`/rank [user]` — show a member’s current rank and division',
+          '`/ranks` — show the full rank chain and infraction ladder',
+        ].join('\n'),
+      },
+      {
+        name: 'Setup',
+        value: [
+          '`/setup run` — link existing rank/division roles and create any missing infraction roles in red *(Manage Server + Manage Roles)*',
+          '`/setup status` — check every role is linked',
+          '`/setup sync` — give all current rank holders their division role',
+          '`/ping` · `/version`',
+        ].join('\n'),
+      },
+      {
+        name: 'Who can promote / demote?',
+        value: [
+          '• The server owner and members with **Manage Roles**',
+          '• Members holding an **Ownership Team** rank or **High Rank Team** role',
+          '• You can only manage members below your highest role, and you cannot grant a rank at or above your own highest role.',
+          '• Ownership Team ranks can only be changed by the server owner.',
+        ].join('\n'),
+      },
+      {
+        name: 'Division & infraction roles',
+        value: [
+          '🏆 High Rank Team ranks → **High Rank Team**',
+          '⚜️ Administration ranks → **Administration Division**',
+          '🛡️ Moderation ranks → **Moderation Division**',
+          '👑 Ownership Team ranks have no division role.',
+          '🚩 Infractions: Warning 1 → Warning 2 → Warning 3 → Strike 1 → Strike 2 → Strike 3 (all red, one per member).',
+        ].join('\n'),
+      },
+    ],
+    footer: { text: `Emergency Hamburg Rank Bot v${BOT_VERSION}` },
+  };
+}
+
+function buildRankChainEmbed(state) {
+  const fields = Object.values(config.tiers).map((tier) => {
+    const tierState = state.tiers[tier.key];
+    let heading = `${tier.emoji} ${tier.label}`;
+    if (tier.roleName) {
+      heading += tierState.roleId
+        ? ` — <@&${tierState.roleId}>`
+        : ` — ⚠️ role \`${tier.roleName}\` not found`;
+    }
+    const lines = state.chain
+      .filter((entry) => entry.tier === tier.key)
+      .map((entry) => {
+        const badge = entry.roleId ? roleMention(entry) : `\`${entry.name}\` ⚠️ not found`;
+        return `\`${String(entry.index + 1).padStart(2, ' ')}.\` ${badge}`;
+      });
+    return { name: heading.slice(0, 256), value: truncate(lines.join('\n'), 1024), inline: false };
+  });
+
+  const infractionLines = (state.infractions || []).map((entry) => {
+    const badge = entry.roleId ? roleMention(entry) : `\`${entry.name}\` ⚠️ not found`;
+    return `${entry.index + 1}. ${badge}`;
+  });
+  fields.push({
+    name: '🚩 Infractions — not part of the promotion chain',
+    value: truncate(infractionLines.join('\n'), 1024),
+    inline: false,
+  });
+
+  return {
+    color: config.colors.accent,
+    title: '📋 Emergency Hamburg Rank Chain',
+    description: [
+      'Listed from **highest to lowest**.',
+      '`/promote` moves a member one rank up · `/demote` moves one rank down.',
+      'Every member keeps exactly one rank role and receives the matching team/division role.',
+      '`/infract` applies the next infraction role (all red).',
+    ].join('\n'),
+    fields,
+    footer: { text: `${state.chain.length} ranks • /rank [user] to check a member` },
+  };
+}
+
+function promotionTarget(state, index) {
+  if (index === 0) return null;
+  if (index === -1) return state.chain[state.chain.length - 1] || null;
+  return state.chain[index - 1] || null;
+}
+
+function demotionTarget(state, index) {
+  if (index === -1) return null;
+  if (index === state.chain.length - 1) return 'removed';
+  return state.chain[index + 1] || null;
+}
+
+function buildMemberRankEmbed(member, state) {
+  const index = ranks.currentRankIndex(state.chain, member.roles.cache.keys());
+  const current = index >= 0 ? state.chain[index] : null;
+  const tier = current ? state.tiers[current.tier] : null;
+
+  let teamValue = 'None';
+  if (tier) {
+    if (tier.roleId) {
+      const hasRole = member.roles.cache.has(tier.roleId);
+      teamValue = hasRole
+        ? `${tier.emoji} <@&${tier.roleId}>`
+        : `${tier.emoji} <@&${tier.roleId}> ⚠️ not assigned — run \`/setup sync\``;
+    } else {
+      teamValue = `${tier.emoji} ${tier.label} (no division role)`;
+    }
+  }
+
+  const up = promotionTarget(state, index);
+  let upValue = 'None — already at the highest rank';
+  if (index === -1 && up) {
+    upValue = `Start at the lowest rank: ${roleMention(up)}`;
+  } else if (up) {
+    upValue = roleMention(up);
+  }
+
+  const down = demotionTarget(state, index);
+  let downValue = 'None — no rank to remove';
+  if (down === 'removed') downValue = 'No rank (removes the lowest rank and division role)';
+  else if (down) downValue = roleMention(down);
+
+  let infractionValue = 'None';
+  for (const entry of state.infractions || []) {
+    if (entry.roleId && member.roles.cache.has(entry.roleId)) {
+      infractionValue = roleMention(entry);
+    }
+  }
+
+  const embed = {
+    color: current ? state.tiers[current.tier].color : config.colors.neutral,
+    title: `🎖️ Rank — ${member.displayName || member.user?.username || 'Member'}`,
+    description: current
+      ? `${member} is currently **${roleMention(current)}**.`
+      : `${member} has **no rank** right now.`,
+    fields: [
+      { name: 'Current rank', value: current ? roleMention(current) : 'No rank', inline: true },
+      { name: 'Team / division role', value: teamValue, inline: true },
+      {
+        name: 'Chain position',
+        value: current ? `#${current.index + 1} of ${state.chain.length} (highest → lowest)` : '—',
+        inline: true,
+      },
+      { name: 'Next promotion', value: upValue, inline: true },
+      { name: 'Next demotion', value: downValue, inline: true },
+      { name: 'Infraction', value: infractionValue, inline: true },
+    ],
+    footer: { text: 'Emergency Hamburg Rank Chain' },
+  };
+  if (member.user?.displayAvatarURL) {
+    embed.thumbnail = { url: member.user.displayAvatarURL({ size: 128 }) };
+  }
+  return embed;
+}
+
+// ---------------------------------------------------------------------------
+// Slash command definitions
+// ---------------------------------------------------------------------------
+
+const commands = [
+  new SlashCommandBuilder().setName('help').setDescription('Show the rank bot commands'),
+  new SlashCommandBuilder().setName('ping').setDescription('Show bot latency'),
+  new SlashCommandBuilder().setName('version').setDescription('Show bot version and uptime'),
+  new SlashCommandBuilder()
+    .setName('ranks')
+    .setDescription('Show the full rank chain and division roles'),
+  new SlashCommandBuilder()
+    .setName('rank')
+    .setDescription('Show a member’s rank and division role')
+    .addUserOption((option) =>
+      option.setName('user').setDescription('Member to check (default: yourself)'),
+    ),
+
+  new SlashCommandBuilder()
+    .setName('promote')
+    .setDescription('Promote a member one rank up the chain')
+    .addUserOption((option) =>
+      option.setName('user').setDescription('Member to promote').setRequired(true),
+    )
+    .addStringOption((option) =>
+      option
+        .setName('reason')
+        .setDescription('Optional reason (shown in audit log and the reply)')
+        .setMaxLength(300),
+    ),
+
+  new SlashCommandBuilder()
+    .setName('demote')
+    .setDescription('Demote a member one rank down the chain')
+    .addUserOption((option) =>
+      option.setName('user').setDescription('Member to demote').setRequired(true),
+    )
+    .addStringOption((option) =>
+      option
+        .setName('reason')
+        .setDescription('Optional reason (shown in audit log and the reply)')
+        .setMaxLength(300),
+    ),
+
+  new SlashCommandBuilder()
+    .setName('infract')
+    .setDescription('Give a member an infraction role (Warning 1 → Strike 3)')
+    .addUserOption((option) =>
+      option.setName('user').setDescription('Member to infract').setRequired(true),
+    )
+    .addStringOption((option) =>
+      option
+        .setName('type')
+        .setDescription('Infraction to apply (default: the next one in the ladder)')
+        .addChoices(
+          ...config.infractions.map((entry) => ({ name: entry.name, value: entry.key })),
+        ),
+    )
+    .addStringOption((option) =>
+      option
+        .setName('reason')
+        .setDescription('Optional reason (shown in audit log and the reply)')
+        .setMaxLength(300),
+    ),
+
+  new SlashCommandBuilder()
+    .setName('setup')
+    .setDescription('Link existing rank/division roles and prepare the red infraction roles')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand((sub) =>
+      sub
+        .setName('run')
+        .setDescription('Link rank/division roles and create or recolour infraction roles'),
+    )
+    .addSubcommand((sub) =>
+      sub.setName('status').setDescription('Check which rank, division and infraction roles are ready'),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('sync')
+        .setDescription('Give current rank holders the matching division role'),
+    ),
+].map((command) => command.toJSON());
+
+// ---------------------------------------------------------------------------
+// Command registration and startup
+// ---------------------------------------------------------------------------
+
+const rest = new REST().setToken(config.token);
+
+async function registerCommands(readyClient) {
+  const appId = readyClient.user.id;
+  const body = commands;
+
+  if (config.clientId && config.clientId !== appId) {
+    console.warn(
+      `CLIENT_ID (${config.clientId}) does not match the logged-in bot (${appId}) — using ${appId}.`,
+    );
+  }
+
+  // Per-server commands appear instantly. If GUILD_ID is not set (or wrong),
+  // register in every server the bot is in instead.
+  let guildIds;
+  if (config.guildId && readyClient.guilds.cache.has(config.guildId)) {
+    guildIds = [config.guildId];
+  } else {
+    if (config.guildId) {
+      console.warn(
+        `GUILD_ID ${config.guildId} is not one of the bot’s servers — syncing every server it is in instead.`,
+      );
+    }
+    guildIds = [...readyClient.guilds.cache.keys()];
+  }
+
+  if (!guildIds.length) {
+    console.warn('The bot is not in any server yet — invite it, then restart.');
+    return;
+  }
+
+  for (const guildId of guildIds) {
+    try {
+      await rest.put(Routes.applicationGuildCommands(appId, guildId), { body });
+      console.log(`Registered ${body.length} slash commands in guild ${guildId}.`);
+    } catch (error) {
+      console.error(`Failed to register slash commands in guild ${guildId}:`, error.message || error);
+    }
+  }
+
+  // Remove old global commands so they cannot linger or show duplicates.
+  try {
+    await rest.put(Routes.applicationCommands(appId), { body: [] });
+  } catch (error) {
+    console.warn('Could not clear global slash commands:', error.message || error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// /setup
+// ---------------------------------------------------------------------------
+
+function missingRoleLines(missing) {
+  const lines = [];
+  for (const tier of Object.values(config.tiers)) {
+    const items = missing.filter((entry) => entry.tier === tier.key);
+    if (!items.length) continue;
+    lines.push(
+      `${tier.emoji} **${tier.label}:** ${items
+        .map((entry) => `\`${entry.name}\`${entry.kind === 'division' ? ' *(division role)*' : ''}`)
+        .join(', ')}`,
+    );
+  }
+  return lines.join('\n');
+}
+
+function botBlockedRoles(guild, state) {
+  const me = guild.members.me;
+  if (!me) return [];
+  const myTop = me.roles?.highest?.position ?? 0;
+  const roles = [];
+  for (const tier of Object.values(state.tiers)) {
+    if (tier.role && tier.role.position >= myTop) roles.push(tier.role);
+  }
+  for (const entry of state.chain) {
+    if (entry.role && entry.role.position >= myTop) roles.push(entry.role);
+  }
+  for (const entry of state.infractions || []) {
+    if (entry.role && entry.role.position >= myTop) roles.push(entry.role);
+  }
+  return roles;
+}
+
+async function ensureInfractionRoles(interaction, guild, linkedState) {
+  const me = guild.members.me;
+  const result = { created: [], recoloured: [], failed: [] };
+  if (!me || !me.permissions.has(PermissionFlagsBits.ManageRoles)) return result;
+
+  const reason = `Emergency Hamburg infraction setup by ${memberTag(interaction.user)}`;
+  for (const entry of linkedState.infractions) {
+    if (entry.role) continue;
+    try {
+      const role = await guild.roles.create({
+        name: entry.name,
+        color: config.colors.error,
+        hoist: false,
+        mentionable: false,
+        reason,
+      });
+      ranks.setRoleId(guild.id, entry.key, role.id);
+      result.created.push(role);
+    } catch (error) {
+      result.failed.push({ name: entry.name, error: error.message });
+    }
+  }
+
+  // Make sure every existing infraction role has the same red colour.
+  const fresh = ranks.resolveGuildState(guild);
+  const myTop = me.roles?.highest?.position ?? 0;
+  for (const entry of fresh.infractions) {
+    if (!entry.role) continue;
+    if (Number(entry.role.color) === config.colors.error) continue;
+    if (entry.role.position >= myTop) {
+      result.failed.push({
+        name: entry.name,
+        error: 'my role is not above it, so I cannot change its colour',
+      });
+      continue;
+    }
+    try {
+      await entry.role.edit({ color: config.colors.error, reason });
+      result.recoloured.push(entry.role);
+    } catch (error) {
+      result.failed.push({ name: entry.name, error: error.message });
+    }
+  }
+
+  return result;
+}
+
+async function handleSetupRun(interaction, guild) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const { state: linkedState, missing } = ranks.linkGuildRoles(guild);
+  const infractionResult = await ensureInfractionRoles(interaction, guild, linkedState);
+  const state = ranks.resolveGuildState(guild);
+  const me = guild.members.me;
+  const linkedRanks = state.chain.filter((entry) => entry.roleId).length;
+  const divisionTiers = Object.values(state.tiers).filter((tier) => tier.roleName);
+  const linkedDivisions = divisionTiers.filter((tier) => tier.roleId).length;
+  const infractions = state.infractions || [];
+  const linkedInfractions = infractions.filter((entry) => entry.roleId);
+  const missingInfractions = infractions.filter((entry) => !entry.roleId);
+  const blocked = botBlockedRoles(guild, state);
+  const warnings = [];
+
+  if (!me) {
+    warnings.push('I could not find my own member in this server.');
+  } else if (!me.permissions.has(PermissionFlagsBits.ManageRoles)) {
+    warnings.push(
+      'I do not have **Manage Roles** yet, so I cannot assign ranks or create/recolour infraction roles. Re-invite me with the link in README.md (or grant Manage Roles to my role).',
+    );
+  }
+  if (blocked.length) {
+    warnings.push(
+      `Move my bot role above these roles so I can manage them: ${blocked
+        .map((role) => `<@&${role.id}>`)
+        .join(', ')}`,
+    );
+  }
+
+  const fields = [
+    {
+      name: 'Linked roles',
+      value: [
+        `**Rank roles:** ${linkedRanks}/${state.chain.length} linked`,
+        `**Team / division roles:** ${linkedDivisions}/${divisionTiers.length} linked`,
+        `**Infraction roles:** ${linkedInfractions.length}/${infractions.length} ready — ${infractionResult.created.length} created, ${infractionResult.recoloured.length} recoloured red`,
+        'Rank and division roles are only linked (never created). Missing infraction roles are created in the same red colour.',
+      ].join('\n'),
+      inline: false,
+    },
+  ];
+
+  if (missing.length) {
+    fields.push({
+      name: `Missing roles (${missing.length})`,
+      value: truncate(missingRoleLines(missing), 1024),
+      inline: false,
+    });
+  }
+
+  if (missingInfractions.length || infractionResult.failed.length) {
+    const lines = [];
+    if (missingInfractions.length) {
+      lines.push(
+        `Not created yet: ${missingInfractions.map((entry) => `\`${entry.name}\``).join(', ')}`,
+      );
+    }
+    for (const failure of infractionResult.failed) {
+      lines.push(`\`${failure.name}\`: ${failure.error}`);
+    }
+    fields.push({
+      name: '🚩 Infraction roles needing attention',
+      value: truncate(lines.join('\n'), 1024),
+      inline: false,
+    });
+  }
+
+  if (warnings.length) {
+    fields.push({
+      name: '⚠️ Warnings',
+      value: truncate(warnings.map((warning) => `• ${warning}`).join('\n'), 1024),
+      inline: false,
+    });
+  }
+
+  if (missing.length || missingInfractions.length) {
+    const next = [];
+    if (missing.length) {
+      next.push(
+        'Create the missing rank/division roles under **Server Settings → Roles** using those exact names (emoji and punctuation are ignored when matching), then run `/setup run` again.',
+        'If a role exists under a different name, add that exact name to `config.js` and restart.',
+      );
+    }
+    if (missingInfractions.length) {
+      next.push(
+        'Grant me **Manage Roles** (and make sure my role is high enough), then run `/setup run` again to create the missing infraction roles in red.',
+      );
+    }
+    fields.push({
+      name: 'What to do next',
+      value: next.join('\n'),
+      inline: false,
+    });
+  } else {
+    fields.push({
+      name: 'What to do next',
+      value: [
+        'All roles are ready. Run `/promote user:@someone`, `/demote user:@someone` or `/infract user:@someone` to test.',
+        'Run `/setup sync` to give existing rank holders their matching division role.',
+        'Run `/setup status` or `/ranks` to review everything.',
+      ].join('\n'),
+      inline: false,
+    });
+  }
+
+  const clean = !missing.length && !missingInfractions.length && !infractionResult.failed.length && !warnings.length;
+  const embed = {
+    color: clean ? config.colors.success : config.colors.warning,
+    title: clean ? '✅ Rank chain linked' : '⚠️ Rank chain linked with issues',
+    fields,
+    footer: { text: 'Saved to data/roles.json • /setup status to review' },
+  };
+
+  await interaction.editReply({ embeds: [embed], allowedMentions: { parse: [] } });
+}
+
+async function handleSetupStatus(interaction, guild) {
+  const state = ranks.resolveGuildState(guild);
+  const fields = [];
+
+  for (const tier of Object.values(config.tiers)) {
+    const tierState = state.tiers[tier.key];
+    const lines = [];
+    if (tier.roleName) {
+      lines.push(
+        tierState.roleId
+          ? `**Division role:** <@&${tierState.roleId}>`
+          : `**Division role:** ❌ \`${tier.roleName}\` not found`,
+      );
+    }
+    for (const entry of state.chain.filter((item) => item.tier === tier.key)) {
+      lines.push(
+        entry.role
+          ? `✅ ${roleMention(entry)}`
+          : `❌ \`${entry.name}\` not found`,
+      );
+    }
+    fields.push({
+      name: `${tier.emoji} ${tier.label}`,
+      value: truncate(lines.join('\n'), 1024),
+      inline: false,
+    });
+  }
+
+  const infractions = state.infractions || [];
+  const infractionLines = infractions.map((entry) => {
+    if (!entry.roleId) return `❌ \`${entry.name}\` not found — run \`/setup run\` to create it`;
+    const colorOk = Number(entry.role.color) === config.colors.error;
+    return `✅ ${roleMention(entry)}${colorOk ? '' : ' ⚠️ colour is not red'}`;
+  });
+  fields.push({
+    name: '🚩 Infractions (all red)',
+    value: truncate(infractionLines.join('\n'), 1024),
+    inline: false,
+  });
+
+  const me = guild.members.me;
+  const blocked = botBlockedRoles(guild, state);
+  const myRole = me?.roles?.highest;
+  const warnings = [];
+  const linkedCount = state.chain.filter((entry) => entry.roleId).length;
+  const infractionsReady = infractions.filter(
+    (entry) => entry.roleId && Number(entry.role.color) === config.colors.error,
+  ).length;
+  if (!linkedCount) warnings.push('No rank roles are linked yet. Run `/setup run`.');
+  if (infractionsReady < infractions.length) {
+    warnings.push(
+      `Only ${infractionsReady}/${infractions.length} infraction roles are ready. Run \`/setup run\` to create or recolour them.`,
+    );
+  }
+  if (blocked.length) {
+    warnings.push(
+      `My role (${myRole ? `<@&${myRole.id}>` : 'unknown'}) is not above: ${blocked
+        .map((role) => `<@&${role.id}>`)
+        .join(', ')}`,
+    );
+  }
+  if (me && !me.permissions.has(PermissionFlagsBits.ManageRoles)) {
+    warnings.push('I do not have **Manage Roles**.');
+  }
+
+  fields.push({
+    name: 'Bot role & managers',
+    value: truncate(
+      [
+        `**My highest role:** ${myRole ? `<@&${myRole.id}>` : 'unknown'} (position ${myRole?.position ?? '?'})`,
+        `**Ranks linked:** ${linkedCount}/${state.chain.length}`,
+        `**Infraction roles ready:** ${infractionsReady}/${infractions.length}`,
+        '**Can promote/demote/infract:** server owner, Manage Roles, Ownership Team ranks, High Rank Team, and any role in `MANAGER_ROLE_NAMES`' +
+          (config.managerRoleNames.length ? ` (${config.managerRoleNames.join(', ')})` : ''),
+        ...warnings.map((warning) => `⚠️ ${warning}`),
+      ].join('\n'),
+      1024,
+    ),
+    inline: false,
+  });
+
+  await replyPrivate(interaction, {
+    embeds: [
+      {
+        color: warnings.length ? config.colors.warning : config.colors.success,
+        title: '⚙️ Rank Chain Setup Status',
+        fields,
+        footer: { text: 'Run /setup run to link roles & prepare infraction roles • /setup sync for division roles' },
+      },
+    ],
+  });
+}
+
+async function handleSetupSync(interaction, guild) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const me = guild.members.me;
+  if (!me || !me.permissions.has(PermissionFlagsBits.ManageRoles)) {
+    await interaction.editReply({
+      embeds: [
+        errorEmbed(
+          'I need **Manage Roles** to sync division roles. Re-invite me with the link in README.md, then try again.',
+        ),
+      ],
+    });
+    return;
+  }
+
+  const { state, missing } = ranks.linkGuildRoles(guild);
+  const missingDivisions = Object.values(state.tiers).filter(
+    (tier) => tier.roleName && !tier.roleId,
+  );
+  if (missingDivisions.length) {
+    await interaction.editReply({
+      embeds: [
+        errorEmbed(
+          `These division roles were not found, so I cannot sync yet: ${missingDivisions
+            .map((tier) => `\`${tier.roleName}\``)
+            .join(', ')}. Create them and run \`/setup run\`.`,
+        ),
+      ],
+      allowedMentions: { parse: [] },
+    });
+    return;
+  }
+  if (!state.chain.some((entry) => entry.roleId)) {
+    await interaction.editReply({
+      embeds: [errorEmbed('No rank roles were found. Run `/setup run` first.')],
+    });
+    return;
+  }
+
+  let members;
+  let fetchNote = '';
+  try {
+    members = await guild.members.fetch();
+  } catch (error) {
+    members = guild.members.cache;
+    fetchNote = `Could not fetch every member (${error.message}); only cached members were checked.`;
+  }
+
+  const myTop = me.roles?.highest?.position ?? 0;
+  const actorTag = memberTag(interaction.user);
+  const reason = `Rank division sync by ${actorTag}`;
+  let checked = 0;
+  let updated = 0;
+  let alreadyCorrect = 0;
+  let failed = 0;
+  const failures = [];
+
+  for (const member of members.values()) {
+    if (member.user?.bot) continue;
+    checked += 1;
+
+    const changes = ranks.divisionChangesForRoles(state, member.roles.cache.keys());
+    if (!changes.addRoleIds.length && !changes.removeRoleIds.length) {
+      alreadyCorrect += 1;
+      continue;
+    }
+
+    const touched = [...changes.addRoleIds, ...changes.removeRoleIds]
+      .map((roleId) => guild.roles.cache.get(roleId))
+      .filter(Boolean);
+    const memberTop = member.roles?.highest?.position ?? 0;
+    if (memberTop >= myTop || touched.some((role) => role.position >= myTop)) {
+      failed += 1;
+      if (failures.length < 5) failures.push(`${memberTag(member.user)} — my role is too low`);
+      continue;
+    }
+
+    try {
+      if (changes.addRoleIds.length) await member.roles.add(changes.addRoleIds, reason);
+      if (changes.removeRoleIds.length) await member.roles.remove(changes.removeRoleIds, reason);
+      updated += 1;
+    } catch (error) {
+      failed += 1;
+      if (failures.length < 5) failures.push(`${memberTag(member.user)} — ${error.message}`);
+    }
+  }
+
+  const fields = [
+    {
+      name: 'Summary',
+      value: [
+        `**Checked:** ${checked} member(s)`,
+        `**Division roles updated:** ${updated}`,
+        `**Already correct:** ${alreadyCorrect}`,
+        `**Failed:** ${failed}`,
+      ].join('\n'),
+      inline: true,
+    },
+  ];
+  if (missing.length) {
+    fields.push({
+      name: `Missing roles (${missing.length})`,
+      value: truncate(missingRoleLines(missing), 1024),
+      inline: false,
+    });
+  }
+  if (fetchNote) fields.push({ name: 'Note', value: fetchNote, inline: false });
+  if (failures.length) {
+    fields.push({
+      name: 'Failures (first 5)',
+      value: truncate(failures.join('\n'), 1024),
+      inline: false,
+    });
+  }
+
+  const clean = failed === 0 && !missing.length;
+  await interaction.editReply({
+    embeds: [
+      {
+        color: clean ? config.colors.success : config.colors.warning,
+        title: clean ? '✅ Division roles synced' : '⚠️ Division role sync finished with issues',
+        description: 'Every member’s team/division role now matches their highest rank role.',
+        fields,
+        footer: { text: 'Rank roles themselves were not changed' },
+      },
+    ],
+    allowedMentions: { parse: [] },
+  });
+}
+
+async function handleSetupCommand(interaction) {
+  const guild = interaction.guild;
+  if (!guild) {
+    await replyPrivate(interaction, errorEmbed('This command only works inside a server.'));
+    return;
+  }
+  const actor = await getMember(guild, interaction.user.id);
+  if (!canUseSetup(actor, guild)) {
+    await replyPrivate(
+      interaction,
+      errorEmbed('You need **Manage Server** (or be the server owner) to use `/setup`.'),
+    );
+    return;
+  }
+  const sub = interaction.options.getSubcommand();
+  if (sub === 'run') return handleSetupRun(interaction, guild);
+  if (sub === 'status') return handleSetupStatus(interaction, guild);
+  if (sub === 'sync') return handleSetupSync(interaction, guild);
+}
+
+// ---------------------------------------------------------------------------
+// /promote and /demote
+// ---------------------------------------------------------------------------
+
+async function replyEdit(interaction, payload) {
+  const base = basePayload(payload);
+  try {
+    return await interaction.editReply(base);
+  } catch (error) {
+    console.warn('Could not edit interaction reply:', error.message);
+    return null;
+  }
+}
+
+async function handlePromoteDemote(interaction, direction) {
+  const guild = interaction.guild;
+  if (!guild) {
+    await replyPrivate(interaction, errorEmbed('This command only works inside a server.'));
+    return;
+  }
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const verb = direction === 'promote' ? 'promote' : 'demote';
+  const pastVerb = direction === 'promote' ? 'promoted' : 'demoted';
+  const targetUser = interaction.options.getUser('user', true);
+  const reason = (interaction.options.getString('reason') || '').trim();
+
+  const target = await getMember(guild, targetUser.id);
+  if (!target) {
+    await replyEdit(interaction, errorEmbed(`**${memberTag(targetUser)}** is not in this server.`));
+    return;
+  }
+
+  const actor = await getMember(guild, interaction.user.id);
+  if (!actor) {
+    await replyEdit(interaction, errorEmbed('I could not find your member in this server.'));
+    return;
+  }
+
+  const state = ranks.resolveGuildState(guild);
+
+  if (!canManageRanks(actor, guild, state)) {
+    await replyEdit(
+      interaction,
+      errorEmbed(
+        `You cannot ${verb} members. You need **Manage Roles**, an **Ownership Team** rank, or the **High Rank Team** role.`,
+      ),
+    );
+    return;
+  }
+
+  if (target.id === client.user?.id) {
+    await replyEdit(interaction, errorEmbed('I cannot change my own rank.'));
+    return;
+  }
+  if (target.id === actor.id) {
+    await replyEdit(interaction, errorEmbed(`You cannot ${verb} yourself.`));
+    return;
+  }
+  if (target.id === guild.ownerId) {
+    await replyEdit(
+      interaction,
+      errorEmbed('The server owner’s rank cannot be changed with `/promote` or `/demote`.'),
+    );
+    return;
+  }
+
+  const change = ranks.computeRankChange(state, target.roles.cache.keys(), direction);
+  if (!change.ok) {
+    let message;
+    switch (change.code) {
+      case 'highest_rank':
+        message = `${target} is already at the highest rank (${roleMention(change.currentRank)}).`;
+        break;
+      case 'no_rank':
+        message = `${target} has no rank to demote.`;
+        break;
+      case 'missing_target_role':
+        message = `The role for **${change.targetRank.name}** was not found in this server. Run \`/setup status\` to see missing roles.`;
+        break;
+      case 'missing_group_role':
+        message = `The division role **${change.tier.roleName}** was not found in this server. Run \`/setup status\` to see missing roles.`;
+        break;
+      case 'no_change':
+        message = `${target} already has the roles for that rank.`;
+        break;
+      default:
+        message = 'I could not work out the rank change. Run `/setup status` to check the rank chain.';
+    }
+    await replyEdit(interaction, errorEmbed(message));
+    return;
+  }
+
+  // Ownership Team changes are reserved for the actual server owner.
+  const touchesOwnership =
+    change.currentRank?.tier === 'ownership' || change.targetRank?.tier === 'ownership';
+  if (touchesOwnership && actor.id !== guild.ownerId) {
+    await replyEdit(
+      interaction,
+      errorEmbed('Only the server owner can change **Ownership Team** ranks.'),
+    );
+    return;
+  }
+
+  const actorIsOwner = actor.id === guild.ownerId;
+  const actorTop = actor.roles?.highest?.position ?? 0;
+  const targetTop = target.roles?.highest?.position ?? 0;
+
+  // The actor must outrank the target and every role they are granting.
+  if (!actorIsOwner) {
+    if (actorTop <= targetTop) {
+      await replyEdit(
+        interaction,
+        errorEmbed(`${target} has an equal or higher role than you, so you cannot ${verb} them.`),
+      );
+      return;
+    }
+    for (const roleId of change.addRoleIds) {
+      const role = guild.roles.cache.get(roleId);
+      if (role && role.position >= actorTop) {
+        await replyEdit(
+          interaction,
+          errorEmbed(
+            `You cannot ${verb} ${target} to a rank at or above your own highest role (${role}).`,
+          ),
+        );
+        return;
+      }
+    }
+  }
+
+  // The bot must outrank the target and every role it has to add or remove.
+  const me = guild.members.me;
+  if (!me) {
+    await replyEdit(interaction, errorEmbed('I could not find my own member in this server.'));
+    return;
+  }
+  if (!me.permissions.has(PermissionFlagsBits.ManageRoles)) {
+    await replyEdit(
+      interaction,
+      errorEmbed(
+        'I need **Manage Roles** to change ranks. Re-invite me with the link in README.md, or grant Manage Roles to my role.',
+      ),
+    );
+    return;
+  }
+  const myTop = me.roles?.highest?.position ?? 0;
+  if (myTop <= targetTop) {
+    await replyEdit(
+      interaction,
+      errorEmbed(
+        `My role (${me.roles.highest}) is not higher than ${target}’s highest role. Move my bot role above theirs and try again.`,
+      ),
+    );
+    return;
+  }
+  const blocked = [...change.addRoleIds, ...change.removeRoleIds]
+    .map((roleId) => guild.roles.cache.get(roleId))
+    .filter((role) => role && role.position >= myTop);
+  if (blocked.length) {
+    await replyEdit(
+      interaction,
+      errorEmbed(
+        `I cannot manage ${blocked
+          .map((role) => role.toString())
+          .join(', ')} because my role is not above ${blocked.length > 1 ? 'them' : 'it'}. Move my bot role higher (above every rank and division role) and try again.`,
+      ),
+    );
+    return;
+  }
+
+  const auditReason = `${reason || `Rank ${direction}`} (by ${memberTag(interaction.user)})`.slice(
+    0,
+    500,
+  );
+
+  try {
+    if (change.addRoleIds.length) await target.roles.add(change.addRoleIds, auditReason);
+    if (change.removeRoleIds.length) await target.roles.remove(change.removeRoleIds, auditReason);
+  } catch (error) {
+    console.error(`Failed to ${verb} ${target.user?.tag || target.id}:`, error);
+    await replyEdit(
+      interaction,
+      errorEmbed(`Discord rejected the role update: ${truncate(error.message, 300)}`),
+    );
+    return;
+  }
+
+  const removedBelowLowest = direction === 'demote' && !change.targetRank;
+  const title =
+    direction === 'promote'
+      ? '✅ Promoted'
+      : removedBelowLowest
+        ? '✅ Rank removed'
+        : '✅ Demoted';
+
+  const embed = {
+    color: config.colors.success,
+    title,
+    description:
+      direction === 'promote'
+        ? `${target} was promoted from ${roleMention(change.currentRank)} to ${roleMention(change.targetRank)}.`
+        : removedBelowLowest
+          ? `${target} was demoted from ${roleMention(change.currentRank)} and now has **no rank**.`
+          : `${target} was demoted from ${roleMention(change.currentRank)} to ${roleMention(change.targetRank)}.`,
+    fields: [
+      { name: 'Previous rank', value: roleMention(change.currentRank), inline: true },
+      {
+        name: 'New rank',
+        value: change.targetRank ? roleMention(change.targetRank) : 'No rank',
+        inline: true,
+      },
+      { name: 'Team / division', value: tierMention(change.targetTier), inline: true },
+      { name: 'Reason', value: truncate(reason || 'No reason provided', 1024), inline: false },
+    ],
+    footer: { text: `${direction === 'promote' ? 'Promoted' : 'Demoted'} by ${memberTag(interaction.user)}` },
+  };
+
+  await replyEdit(interaction, { embeds: [embed] });
+}
+
+// ---------------------------------------------------------------------------
+// /infract
+// ---------------------------------------------------------------------------
+
+async function handleInfract(interaction) {
+  const guild = interaction.guild;
+  if (!guild) {
+    await replyPrivate(interaction, errorEmbed('This command only works inside a server.'));
+    return;
+  }
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const targetUser = interaction.options.getUser('user', true);
+  const chosenKey = interaction.options.getString('type') || null;
+  const reason = (interaction.options.getString('reason') || '').trim();
+
+  const target = await getMember(guild, targetUser.id);
+  if (!target) {
+    await replyEdit(interaction, errorEmbed(`**${memberTag(targetUser)}** is not in this server.`));
+    return;
+  }
+
+  const actor = await getMember(guild, interaction.user.id);
+  if (!actor) {
+    await replyEdit(interaction, errorEmbed('I could not find your member in this server.'));
+    return;
+  }
+
+  const state = ranks.resolveGuildState(guild);
+
+  if (!canManageRanks(actor, guild, state)) {
+    await replyEdit(
+      interaction,
+      errorEmbed(
+        'You cannot infract members. You need **Manage Roles**, an **Ownership Team** rank, or the **High Rank Team** role.',
+      ),
+    );
+    return;
+  }
+
+  if (target.id === client.user?.id) {
+    await replyEdit(interaction, errorEmbed('I cannot infract myself.'));
+    return;
+  }
+  if (target.id === actor.id) {
+    await replyEdit(interaction, errorEmbed('You cannot infract yourself.'));
+    return;
+  }
+  if (target.id === guild.ownerId) {
+    await replyEdit(interaction, errorEmbed('The server owner cannot be given an infraction.'));
+    return;
+  }
+
+  const change = ranks.computeInfractionChange(state, target.roles.cache.keys(), chosenKey);
+  if (!change.ok) {
+    let message;
+    switch (change.code) {
+      case 'max_infractions':
+        message = `${target} already has the highest infraction (${roleMention(change.current)}). Use the \`type\` option to pick a different infraction.`;
+        break;
+      case 'missing_infraction_role':
+        message = `The role for **${change.target.name}** does not exist yet. Run \`/setup run\` to create the infraction roles.`;
+        break;
+      case 'no_change':
+        message = `${target} already has ${roleMention(change.target)}.`;
+        break;
+      default:
+        message = 'I could not work out the infraction. Run `/setup status` to check the infraction roles.';
+    }
+    await replyEdit(interaction, errorEmbed(message));
+    return;
+  }
+
+  const actorIsOwner = actor.id === guild.ownerId;
+  const actorTop = actor.roles?.highest?.position ?? 0;
+  const targetTop = target.roles?.highest?.position ?? 0;
+
+  // The actor must outrank the target and the infraction role being given.
+  if (!actorIsOwner) {
+    if (actorTop <= targetTop) {
+      await replyEdit(
+        interaction,
+        errorEmbed(`${target} has an equal or higher role than you, so you cannot infract them.`),
+      );
+      return;
+    }
+    for (const roleId of change.addRoleIds) {
+      const role = guild.roles.cache.get(roleId);
+      if (role && role.position >= actorTop) {
+        await replyEdit(
+          interaction,
+          errorEmbed(
+            `You cannot give ${target} ${role} because it is at or above your own highest role.`,
+          ),
+        );
+        return;
+      }
+    }
+  }
+
+  const me = guild.members.me;
+  if (!me) {
+    await replyEdit(interaction, errorEmbed('I could not find my own member in this server.'));
+    return;
+  }
+  if (!me.permissions.has(PermissionFlagsBits.ManageRoles)) {
+    await replyEdit(
+      interaction,
+      errorEmbed(
+        'I need **Manage Roles** to apply infractions. Re-invite me with the link in README.md, or grant Manage Roles to my role.',
+      ),
+    );
+    return;
+  }
+  const myTop = me.roles?.highest?.position ?? 0;
+  if (myTop <= targetTop) {
+    await replyEdit(
+      interaction,
+      errorEmbed(
+        `My role (${me.roles.highest}) is not higher than ${target}’s highest role. Move my bot role above theirs and try again.`,
+      ),
+    );
+    return;
+  }
+  const blocked = [...change.addRoleIds, ...change.removeRoleIds]
+    .map((roleId) => guild.roles.cache.get(roleId))
+    .filter((role) => role && role.position >= myTop);
+  if (blocked.length) {
+    await replyEdit(
+      interaction,
+      errorEmbed(
+        `I cannot manage ${blocked
+          .map((role) => role.toString())
+          .join(', ')} because my role is not above ${blocked.length > 1 ? 'them' : 'it'}. Move my bot role higher (above every infraction and rank role) and try again.`,
+      ),
+    );
+    return;
+  }
+
+  const auditReason = `${reason || `Infraction: ${change.target.name}`} (by ${memberTag(interaction.user)})`.slice(
+    0,
+    500,
+  );
+
+  try {
+    if (change.addRoleIds.length) await target.roles.add(change.addRoleIds, auditReason);
+    if (change.removeRoleIds.length) await target.roles.remove(change.removeRoleIds, auditReason);
+  } catch (error) {
+    console.error(`Failed to infract ${target.user?.tag || target.id}:`, error);
+    await replyEdit(
+      interaction,
+      errorEmbed(`Discord rejected the role update: ${truncate(error.message, 300)}`),
+    );
+    return;
+  }
+
+  const embed = {
+    color: config.colors.error,
+    title: '🚩 Infraction applied',
+    description: `${target} was given ${roleMention(change.target)}.`,
+    fields: [
+      {
+        name: 'Previous infraction',
+        value: change.current ? roleMention(change.current) : 'None',
+        inline: true,
+      },
+      { name: 'New infraction', value: roleMention(change.target), inline: true },
+      { name: 'Reason', value: truncate(reason || 'No reason provided', 1024), inline: false },
+    ],
+    footer: { text: `Infraction given by ${memberTag(interaction.user)}` },
+  };
+
+  await replyEdit(interaction, { embeds: [embed] });
+}
+
+// ---------------------------------------------------------------------------
+// Other commands
+// ---------------------------------------------------------------------------
+
+async function handleCommand(interaction) {
+  switch (interaction.commandName) {
+    case 'help':
+      await interaction.reply({ embeds: [buildHelpEmbed()], allowedMentions: { parse: [] } });
+      break;
+
+    case 'ping': {
+      const sent = await interaction.reply({
+        embeds: [textEmbed('Pinging...')],
+        fetchReply: true,
+      });
+      const roundtrip = sent.createdTimestamp - interaction.createdTimestamp;
+      await interaction.editReply({
+        embeds: [
+          textEmbed(
+            `🏓 **Pong!**\n**Roundtrip:** ${roundtrip}ms\n**WebSocket:** ${Math.round(client.ws.ping)}ms`,
+          ),
+        ],
+      });
+      break;
+    }
+
+    case 'version':
+      await replyPrivate(interaction, {
+        embeds: [
+          {
+            color: config.colors.accent,
+            title: '🚨 Emergency Hamburg Rank Bot',
+            fields: [
+              { name: 'Version', value: `v${BOT_VERSION}`, inline: true },
+              { name: 'Uptime', value: `${Math.floor((client.uptime || 0) / 1000)}s`, inline: true },
+              { name: 'Servers', value: String(client.guilds.cache.size), inline: true },
+              { name: 'discord.js', value: discordJsVersion, inline: true },
+              { name: 'Node.js', value: process.version, inline: true },
+            ],
+            footer: { text: 'Emergency Hamburg Rank Chain Bot' },
+          },
+        ],
+      });
+      break;
+
+    case 'ranks': {
+      if (!interaction.guild) {
+        await replyPrivate(interaction, errorEmbed('This command only works inside a server.'));
+        break;
+      }
+      const state = ranks.resolveGuildState(interaction.guild);
+      await interaction.reply({
+        embeds: [buildRankChainEmbed(state)],
+        allowedMentions: { parse: [] },
+      });
+      break;
+    }
+
+    case 'rank': {
+      const guild = interaction.guild;
+      if (!guild) {
+        await replyPrivate(interaction, errorEmbed('This command only works inside a server.'));
+        break;
+      }
+      const user = interaction.options.getUser('user') || interaction.user;
+      const member = await getMember(guild, user.id);
+      if (!member) {
+        await replyPrivate(
+          interaction,
+          errorEmbed(`**${memberTag(user)}** is not in this server.`),
+        );
+        break;
+      }
+      const state = ranks.resolveGuildState(guild);
+      await interaction.reply({
+        embeds: [buildMemberRankEmbed(member, state)],
+        allowedMentions: { parse: [] },
+      });
+      break;
+    }
+
+    case 'promote':
+      await handlePromoteDemote(interaction, 'promote');
+      break;
+
+    case 'demote':
+      await handlePromoteDemote(interaction, 'demote');
+      break;
+
+    case 'infract':
+      await handleInfract(interaction);
+      break;
+
+    case 'setup':
+      await handleSetupCommand(interaction);
+      break;
+
+    default:
+      await replyPrivate(interaction, errorEmbed('Unknown command.'));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Client startup
+// ---------------------------------------------------------------------------
+
+async function start() {
+  if (!config.token) {
+    throw new Error('DISCORD_TOKEN is missing. Add it to .env or Wispbyte Startup variables.');
+  }
+
+  ranks.loadRoleMap();
+
+  client = new Client({
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+  });
+
+  client.once(Events.ClientReady, async (readyClient) => {
+    console.log(`Logged in as ${readyClient.user.tag} (${readyClient.user.id})`);
+    Promise.resolve(
+      readyClient.user.setPresence({
+        status: 'online',
+        activities: [{ type: ActivityType.Watching, name: 'Emergency Hamburg | /promote' }],
+      }),
+    ).catch((error) => console.warn('Could not set presence:', error.message));
+
+    try {
+      await registerCommands(readyClient);
+    } catch (error) {
+      console.error('Failed to register slash commands:', error);
+    }
+  });
+
+  client.on(Events.InteractionCreate, async (interaction) => {
+    if (!interaction.isChatInputCommand()) return;
+    try {
+      await handleCommand(interaction);
+    } catch (error) {
+      await handleInteractionError(interaction, error);
+    }
+  });
+
+  client.on(Events.Error, (error) => console.error('Client error:', error));
+  client.on(Events.Warn, (message) => console.warn('Client warning:', message));
+
+  await client.login(config.token);
+}
+
+async function shutdown(signal) {
+  console.log(`\nReceived ${signal}, shutting down...`);
+  if (client) await Promise.resolve(client.destroy()).catch(() => {});
+  process.exit(0);
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+start().catch((error) => {
+  console.error('Failed to start:', error.message || error);
+  process.exit(1);
+});

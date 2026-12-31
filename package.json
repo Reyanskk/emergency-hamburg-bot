@@ -1,0 +1,17 @@
+{
+  "name": "emergency-hamburg-bot",
+  "version": "1.0.0",
+  "description": "Emergency Hamburg rank chain Discord bot: /promote, /demote, /infract and automatic division roles",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "discord.js": "^14.16.3",
+    "dotenv": "^16.4.5"
+  }
+}
