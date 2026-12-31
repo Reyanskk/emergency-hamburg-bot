@@ -119,6 +119,19 @@ const config = {
     neutral: 0x64748b,
   },
 
+  // Channels where the bot posts public logs. IDs take priority over names.
+  // Name matching ignores #, case, spaces, emoji and punctuation.
+  channels: {
+    promotions: {
+      id: envId('PROMOTIONS_CHANNEL_ID'),
+      name: envText('PROMOTIONS_CHANNEL_NAME', 'promotions'),
+    },
+    infractions: {
+      id: envId('INFRACTIONS_CHANNEL_ID'),
+      name: envText('INFRACTIONS_CHANNEL_NAME', 'infractions'),
+    },
+  },
+
   tiers,
   rankChain,
   infractions,

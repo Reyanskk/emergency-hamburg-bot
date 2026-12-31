@@ -15,6 +15,7 @@ const {
 
 const config = require('./config');
 const ranks = require('./ranks');
+const { findLogChannel, logChannelLabel } = require('./channels');
 const { version: BOT_VERSION } = require('./package.json');
 
 let client = null;
@@ -105,6 +106,24 @@ function tierMention(tier) {
   return `${tier.emoji} ${tier.label} (no division role)`;
 }
 
+async function sendGuildLog(guild, kind, embed, targetUserId) {
+  const target = config.channels[kind];
+  const channel = findLogChannel(guild, target);
+  if (!channel) {
+    return { ok: false, reason: `${logChannelLabel(target)} was not found` };
+  }
+  try {
+    await channel.send({
+      embeds: [embed],
+      allowedMentions: { parse: [], users: targetUserId ? [String(targetUserId)] : [] },
+    });
+    return { ok: true, channelId: channel.id };
+  } catch (error) {
+    console.warn(`Could not post in ${logChannelLabel(target)}:`, error.message);
+    return { ok: false, reason: truncate(error.message || 'Discord rejected the message', 200) };
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Permissions
 // ---------------------------------------------------------------------------
@@ -185,6 +204,7 @@ function buildHelpEmbed() {
           '🛡️ Moderation ranks → **Moderation Division**',
           '👑 Ownership Team ranks have no division role.',
           '🚩 Infractions: Warning 1 → Warning 2 → Warning 3 → Strike 1 → Strike 2 → Strike 3 (all red, one per member).',
+          '📣 `/promote` posts in the **promotions** channel · `/demote` posts in the **infractions** channel · `/infract` replies privately only.',
         ].join('\n'),
       },
     ],
@@ -710,6 +730,36 @@ async function handleSetupStatus(interaction, guild) {
     warnings.push('I do not have **Manage Roles**.');
   }
 
+  const logChannels = Object.entries(config.channels).map(([kind, target]) => ({
+    kind,
+    target,
+    channel: findLogChannel(guild, target),
+  }));
+  for (const item of logChannels) {
+    if (!item.channel) {
+      warnings.push(
+        `Log channel ${logChannelLabel(item.target)} was not found — create it or set ${item.kind.toUpperCase()}_CHANNEL_ID.`,
+      );
+    }
+  }
+
+  fields.push({
+    name: 'Log channels',
+    value: truncate(
+      logChannels
+        .map((item) => {
+          const command = item.kind === 'promotions' ? '`/promote`' : '`/demote`';
+          return item.channel
+            ? `${command} → <#${item.channel.id}>`
+            : `${command} → ❌ ${logChannelLabel(item.target)} not found`;
+        })
+        .concat('`/infract` → no channel post (private reply only)')
+        .join('\n'),
+      1024,
+    ),
+    inline: false,
+  });
+
   fields.push({
     name: 'Bot role & managers',
     value: truncate(
@@ -1106,6 +1156,36 @@ async function handlePromoteDemote(interaction, direction) {
     ],
     footer: { text: `${direction === 'promote' ? 'Promoted' : 'Demoted'} by ${memberTag(interaction.user)}` },
   };
+
+  // /promote posts in #promotions; /demote posts in #infractions.
+  const isPromote = direction === 'promote';
+  const logKind = isPromote ? 'promotions' : 'infractions';
+  const logEmbed = {
+    color: isPromote
+      ? config.colors.success
+      : removedBelowLowest
+        ? config.colors.neutral
+        : config.colors.warning,
+    title: isPromote ? '✅ Promotion' : removedBelowLowest ? '⛔ Rank removed' : '🔻 Demotion',
+    description: embed.description,
+    fields: [
+      ...embed.fields,
+      {
+        name: isPromote ? 'Promoted by' : 'Demoted by',
+        value: `${interaction.user} (${memberTag(interaction.user)})`,
+        inline: false,
+      },
+    ],
+    timestamp: new Date().toISOString(),
+  };
+  const logResult = await sendGuildLog(guild, logKind, logEmbed, target.id);
+  if (!logResult.ok) {
+    embed.fields.push({
+      name: '⚠️ Log channel',
+      value: `Could not post in ${logChannelLabel(config.channels[logKind])}: ${logResult.reason}`,
+      inline: false,
+    });
+  }
 
   await replyEdit(interaction, { embeds: [embed] });
 }

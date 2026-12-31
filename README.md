@@ -2,8 +2,8 @@
 
 A Discord bot for the **Emergency Hamburg** server that runs the staff rank chain:
 
-- `/promote` and `/demote` move a member one step along the chain and automatically give the matching **division role**.
-- `/infract` applies the red infraction roles: **Warning 1 → Warning 2 → Warning 3 → Strike 1 → Strike 2 → Strike 3**.
+- `/promote` and `/demote` move a member one step along the chain and automatically give the matching **division role**. `/promote` posts a public log in **`#promotions`**; `/demote` posts in **`#infractions`**.
+- `/infract` applies the red infraction roles: **Warning 1 → Warning 2 → Warning 3 → Strike 1 → Strike 2 → Strike 3**. It replies privately and does **not** post in any channel.
 - `/setup run` links the **existing** rank and division roles (nothing is created for them) and creates or recolours any missing infraction roles in the same red.
 - `/rank`, `/ranks`, `/help`, `/ping`, `/version`.
 
@@ -51,6 +51,22 @@ Every member keeps exactly **one** rank role and the matching team/division role
 - `/setup run` **creates** any missing `Warning 1 … Strike 3` roles in red and recolours existing ones to the same red. The bot's role must be above the infraction roles.
 - `/setup status` shows which infraction roles are ready and whether each is red.
 - `/rank user` shows the member's current infraction.
+- `/infract` does **not** post to `#infractions` or `#promotions` — the reply is private to the staff member who ran it.
+
+---
+
+## Log channels
+
+| Command | Public post | Channel |
+| --- | --- | --- |
+| `/promote` | Promotion embed (previous rank, new rank, division, reason, who promoted) | `#promotions` |
+| `/demote` | Demotion / rank-removed embed (previous rank, new rank, division, reason, who demoted) | `#infractions` |
+| `/infract` | none — private reply only | — |
+
+- Channels are found by name with `#`, case, emoji and punctuation ignored, so `#promotions` and `#infractions` work out of the box.
+- Override with `PROMOTIONS_CHANNEL_ID` / `INFRACTIONS_CHANNEL_ID` (IDs win), or `PROMOTIONS_CHANNEL_NAME` / `INFRACTIONS_CHANNEL_NAME`.
+- The bot needs **View Channel**, **Send Messages** and **Embed Links** in both channels. If a channel is missing, the command still works and the private reply tells you the log could not be posted; `/setup status` also lists both log channels.
+- The public post pings only the promoted/demoted member.
 
 ---
 
@@ -58,9 +74,9 @@ Every member keeps exactly **one** rank role and the matching team/division role
 
 | Command | What it does | Who can use it |
 | --- | --- | --- |
-| `/promote user [reason]` | Move a member one rank up + sync division role | See *Access* below |
-| `/demote user [reason]` | Move a member one rank down + sync division role | See *Access* below |
-| `/infract user [type] [reason]` | Give the next (or chosen) infraction role | See *Access* below |
+| `/promote user [reason]` | Move a member one rank up + sync division role; posts in `#promotions` | See *Access* below |
+| `/demote user [reason]` | Move a member one rank down + sync division role; posts in `#infractions` | See *Access* below |
+| `/infract user [type] [reason]` | Give the next (or chosen) infraction role; private reply only | See *Access* below |
 | `/rank [user]` | Show a member's rank, division role, next steps and infraction | Everyone |
 | `/ranks` | Show the full rank chain and infraction ladder | Everyone |
 | `/setup run` | Link existing rank/division roles; create/recolour infraction roles | **Manage Server** or server owner |
@@ -125,6 +141,10 @@ If a rank or division role is missing, `/setup run` lists it. Create it in **Ser
 | `ADMIN_DIVISION_ROLE_NAME` | optional | Division role name for Administration (default `Administration Division`) |
 | `MOD_DIVISION_ROLE_NAME` | optional | Division role name for Moderation (default `Moderation Division`) |
 | `MANAGER_ROLE_NAMES` | optional | Comma-separated extra role names allowed to use `/promote`, `/demote`, `/infract` |
+| `PROMOTIONS_CHANNEL_ID` | optional | Channel ID for `/promote` logs (wins over the name) |
+| `PROMOTIONS_CHANNEL_NAME` | optional | Name for the `/promote` log channel; default `promotions` (`#promotions`) |
+| `INFRACTIONS_CHANNEL_ID` | optional | Channel ID for `/demote` logs (wins over the name) |
+| `INFRACTIONS_CHANNEL_NAME` | optional | Name for the `/demote` log channel; default `infractions` (`#infractions`) |
 | `DATA_DIR` | optional | Folder for `data/roles.json` (linked role IDs); defaults to `./data` |
 
 Copy `.env.example` to `.env` for local use.
@@ -147,9 +167,10 @@ npm test
 
 | File | Purpose |
 | --- | --- |
-| `index.js` | Discord client, slash commands, `/promote`, `/demote`, `/infract`, `/setup`, embeds |
-| `config.js` | Rank chain, tiers/division roles, infraction ladder, colour palette |
+| `index.js` | Discord client, slash commands, `/promote`, `/demote`, `/infract`, `/setup`, log posts, embeds |
+| `config.js` | Rank chain, tiers/division roles, infraction ladder, log channels, colour palette |
 | `ranks.js` | Role matching, `resolveGuildState`, `computeRankChange`, `computeInfractionChange`, division sync |
+| `channels.js` | Log channel lookup by ID or name (`#promotions`, `#infractions`) |
 | `store.js` | JSON persistence for `data/roles.json` |
-| `tests/ranks.test.js` | Rank/division/infraction unit tests (`node --test`) |
+| `tests/ranks.test.js`, `tests/channels.test.js` | Rank/division/infraction and log-channel unit tests (`node --test`) |
 | `DEPLOY-WISPBYTE.md` | Hosting on the free Wispbyte server |

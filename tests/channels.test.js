@@ -1,0 +1,69 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  normalizeChannelName,
+  isUsableTextChannel,
+  findLogChannel,
+  logChannelLabel,
+} = require('../channels');
+
+function fakeChannel(id, name, type = 0) {
+  return { id, name, type, send: async () => ({}) };
+}
+
+function fakeGuild(channels) {
+  return { channels: { cache: new Map(channels.map((channel) => [channel.id, channel])) } };
+}
+
+test('normalizeChannelName ignores #, case, emoji and punctuation', () => {
+  assert.equal(normalizeChannelName('#promotions'), 'promotions');
+  assert.equal(normalizeChannelName('Promotions'), 'promotions');
+  assert.equal(normalizeChannelName('📢・promotions'), 'promotions');
+  assert.equal(normalizeChannelName('#infractions'), 'infractions');
+  assert.equal(normalizeChannelName('staff-infractions'), 'staffinfractions');
+});
+
+test('findLogChannel matches by name ignoring decorations and case', () => {
+  const guild = fakeGuild([
+    fakeChannel('1', 'general'),
+    fakeChannel('2', 'promotions'),
+    fakeChannel('3', 'infractions'),
+  ]);
+
+  assert.equal(findLogChannel(guild, { id: '', name: 'promotions' }).id, '2');
+  assert.equal(findLogChannel(guild, { id: '', name: '#Promotions' }).id, '2');
+  assert.equal(findLogChannel(guild, { id: '', name: 'infractions' }).id, '3');
+  assert.equal(findLogChannel(guild, { id: '', name: 'missing' }), null);
+});
+
+test('findLogChannel prefers a configured channel ID over the name', () => {
+  const guild = fakeGuild([
+    fakeChannel('10', 'promotions'),
+    fakeChannel('20', 'staff-promotions'),
+  ]);
+
+  assert.equal(findLogChannel(guild, { id: '20', name: 'promotions' }).id, '20');
+  // Falls back to the name if the configured ID is not in the guild anymore.
+  assert.equal(findLogChannel(guild, { id: '99', name: 'promotions' }).id, '10');
+});
+
+test('findLogChannel ignores non-text channels and channels without send()', () => {
+  const guild = fakeGuild([
+    fakeChannel('1', 'promotions', 2), // GuildVoice
+    { id: '2', name: 'promotions', type: 0 }, // no send()
+    fakeChannel('3', 'promotions', 5), // GuildAnnouncement
+  ]);
+
+  assert.equal(findLogChannel(guild, { id: '', name: 'promotions' }).id, '3');
+  assert.equal(isUsableTextChannel(fakeChannel('4', 'x', 2)), false);
+  assert.equal(isUsableTextChannel(null), false);
+});
+
+test('logChannelLabel shows a mention for IDs and #name for names', () => {
+  assert.equal(logChannelLabel({ id: '123', name: 'promotions' }), '<#123>');
+  assert.equal(logChannelLabel({ id: '', name: 'promotions' }), '#promotions');
+  assert.equal(logChannelLabel({ id: '', name: '#promotions' }), '#promotions');
+});

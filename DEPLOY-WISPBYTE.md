@@ -42,6 +42,8 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
    | `ADMIN_DIVISION_ROLE_NAME` | optional — defaults to `Administration Division` |
    | `MOD_DIVISION_ROLE_NAME` | optional — defaults to `Moderation Division` |
    | `MANAGER_ROLE_NAMES` | optional — comma-separated extra role names allowed to promote/demote/infract |
+   | `PROMOTIONS_CHANNEL_ID` / `PROMOTIONS_CHANNEL_NAME` | optional — where `/promote` posts; defaults to the `#promotions` channel |
+   | `INFRACTIONS_CHANNEL_ID` / `INFRACTIONS_CHANNEL_NAME` | optional — where `/demote` posts; defaults to the `#infractions` channel |
 
 5. Set the **Startup command**:
 
@@ -62,17 +64,17 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
 ## 4. Verify
 
 1. The console should show `Logged in as <bot name>` and `Registered 9 slash commands in guild <GUILD_ID>`.
-2. Run `/version` in the server — it should show **v1.0.0**.
+2. Run `/version` in the server — it should show **v1.1.0**.
 3. Run `/setup run` (Manage Server). It should report:
    - rank roles linked (nothing created for ranks/divisions),
    - the six infraction roles **Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3** linked/created in red (`#DC2626`).
-4. Run `/setup status` — every rank, division and infraction role should show ✅ and there should be no warnings about **Manage Roles** or your bot role position.
+4. Run `/setup status` — every rank, division and infraction role should show ✅, both log channels (`/promote` → `#promotions`, `/demote` → `#infractions`) should show ✅, and there should be no warnings about **Manage Roles** or your bot role position.
 5. Run `/setup sync` so existing rank holders get their matching division role.
 6. Run `/ranks` to review the full chain and infraction ladder.
 7. Test in a channel:
-   - `/promote user:@someone reason:test` → one rank up, division role matches.
-   - `/demote user:@someone reason:test` → one rank down, division role swaps/clears when crossing tiers.
-   - `/infract user:@someone reason:test` → `Warning 1`; repeat to step through `Warning 2 → Warning 3 → Strike 1 → Strike 2 → Strike 3`; check each role is red and the previous infraction role is removed.
+   - `/promote user:@someone reason:test` → one rank up, division role matches, and a **Promotion** embed is posted in **`#promotions`** (the private reply tells you if the channel is missing).
+   - `/demote user:@someone reason:test` → one rank down, division role swaps/clears when crossing tiers, and a **Demotion** embed is posted in **`#infractions`**.
+   - `/infract user:@someone reason:test` → `Warning 1`; repeat to step through `Warning 2 → Warning 3 → Strike 1 → Strike 2 → Strike 3`; check each role is red and the previous infraction role is removed. `/infract` only replies privately — it does **not** post in `#promotions` or `#infractions`.
    - `/rank user:@someone` → shows current rank, division role, next promotion/demotion and infraction.
 
 ## Troubleshooting
@@ -85,6 +87,7 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
 - **`My role is not higher than ...`** — in **Server Settings → Roles**, drag the bot's role above every rank, division and infraction role.
 - **`The role for ... was not found`** — create that rank/division role with the exact name from the README (emoji/punctuation ignored), or rename it in `config.js`, then run `/setup run` again. Infraction roles are created automatically by `/setup run` when the bot has Manage Roles.
 - **Infraction role colour not red / not created** — make sure the bot's role is above the infraction roles and has **Manage Roles**, then run `/setup run` again.
+- **`Could not post in #promotions` / `#infractions`** — create the channel with that name (or set `PROMOTIONS_CHANNEL_ID` / `INFRACTIONS_CHANNEL_ID`), and give the bot **View Channel**, **Send Messages** and **Embed Links** in it. The rank change itself still succeeds.
 - **CPU high / slow restarts** — make sure the startup command only runs `npm ci` when `node_modules/discord.js` is missing (see step 5), not on every restart.
 - **Two replies to a command** — an old copy of the bot is still running; stop/restart the server or kill the extra process.
 - **Never commit `.env`** — `.gitignore` already excludes it; keep `DISCORD_TOKEN` in Wispbyte Startup variables only.
