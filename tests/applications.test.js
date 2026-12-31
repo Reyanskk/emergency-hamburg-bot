@@ -1,0 +1,639 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { ChannelType, PermissionFlagsBits } = require('discord.js');
+
+const {
+  PANEL_BUTTON_ID,
+  HOURS_SELECT_ID,
+  APPLICATION_QUESTIONS,
+  HOURS_OPTIONS,
+  cleanAnswer,
+  formatDuration,
+  pickChannelName,
+  buildPanelPayload,
+  buildIntroMessage,
+  buildQuestionMessage,
+  buildApplicationEmbeds,
+  applicationPermissionOverwrites,
+  createApplicationManager,
+} = require('../applications');
+
+const APPLICANT = {
+  id: '42',
+  username: 'Lost In Her',
+  tag: 'lostinher#0001',
+  toString: () => '<@42>',
+};
+
+const TEXT_ANSWERS = [
+  '17 / robloxuser / discorduser',
+  'FRP = fail roleplay, VDM = vehicle deathmatch, RDM = random deathmatch',
+];
+const SELECT_ANSWER = '9-12 Hours a week';
+const REST_ANSWERS = [
+  'I would listen to both sides and calm them down',
+  'IST (UTC+5:30)',
+  'I want to help the server and keep it fair',
+  'I am active, fair and know the rules',
+  'No previous staff experience',
+  'I would tell my supervisor and learn from it',
+  'I lead by example and stay calm under pressure',
+];
+
+function makeFakeChannel(guild, { id, name, type = ChannelType.GuildText, parentId = null }) {
+  const channel = {
+    id,
+    name,
+    type,
+    parentId,
+    guild,
+    sent: [],
+    deleted: false,
+    deleteReason: null,
+    async send(payload) {
+      if (typeof channel.sendImpl === 'function') return channel.sendImpl(payload);
+      const message = { id: `msg-${channel.sent.length + 1}` };
+      channel.sent.push(payload);
+      return message;
+    },
+    async delete(reason) {
+      channel.deleted = true;
+      channel.deleteReason = reason;
+      return channel;
+    },
+  };
+  return channel;
+}
+
+function makeHarness(overrides = {}) {
+  const cache = new Map();
+  let nextId = 700;
+  const guild = {
+    id: '111',
+    name: 'Test Guild',
+    ownerId: 'owner-id',
+    roles: { everyone: { id: '111' } },
+    members: { me: { permissions: { has: () => true } } },
+    channels: {
+      cache,
+      created: [],
+    },
+  };
+  const makeChannel = (options) => makeFakeChannel(guild, options);
+
+  guild.channels.create = async (options) => {
+    const channel = makeChannel({
+      id: String(nextId++),
+      name: options.name,
+      type: options.type,
+      parentId: options.parent || null,
+    });
+    channel.createOptions = options;
+    guild.channels.created.push(channel);
+    cache.set(channel.id, channel);
+    return channel;
+  };
+
+  const category = makeChannel({
+    id: '900',
+    name: '🪖・Become-Staff!',
+    type: ChannelType.GuildCategory,
+  });
+  category.permissionOverwrites = { cache: new Map() };
+  const log = makeChannel({ id: '500', name: '📋・staff-applications' });
+  const panel = makeChannel({ id: '600', name: '🎖️・become-staff', parentId: '900' });
+
+  for (const channel of [category, log, panel]) cache.set(channel.id, channel);
+
+  const client = {
+    user: { id: '999', tag: 'TestBot#0001' },
+    guilds: { cache: new Map([[guild.id, guild]]) },
+    channels: {
+      cache,
+      fetch: async (id) => cache.get(id) || null,
+    },
+  };
+
+  const clock = { now: Date.parse('2027-01-01T00:00:00.000Z') };
+
+  const manager = createApplicationManager({
+    client,
+    dataDir: '',
+    logChannel: { id: '', name: 'staff-applications' },
+    panelChannel: { id: '', name: 'become-staff' },
+    cooldownMs: 24 * 60 * 60 * 1000,
+    timeoutMs: 30 * 60 * 1000,
+    deleteDelayMs: 0,
+    quiet: true,
+    now: () => clock.now,
+    ...overrides,
+  });
+
+  return { manager, guild, client, clock, category, log, panel, makeChannel };
+}
+
+async function sendAnswer(manager, channel, userId, content) {
+  const replies = [];
+  const message = {
+    channelId: channel.id,
+    guildId: '111',
+    author: { id: userId, bot: false },
+    content,
+    channel,
+    async reply(payload) {
+      replies.push(payload);
+      return {};
+    },
+  };
+  const handled = await manager.handleMessage(message);
+  return { handled, replies };
+}
+
+function makeSelectInteraction({ channel, userId, values }) {
+  const interaction = {
+    channelId: channel.id,
+    guildId: '111',
+    channel,
+    user: { id: userId },
+    values,
+    deferred: false,
+    replied: false,
+    updateCalls: [],
+    replyCalls: [],
+    async update(payload) {
+      interaction.updateCalls.push(payload);
+      interaction.replied = true;
+    },
+    async reply(payload) {
+      interaction.replyCalls.push(payload);
+    },
+    async followUp(payload) {
+      interaction.replyCalls.push(payload);
+    },
+  };
+  return interaction;
+}
+
+async function answerUntilSelect(manager, channel, userId) {
+  await sendAnswer(manager, channel, userId, TEXT_ANSWERS[0]);
+  await sendAnswer(manager, channel, userId, TEXT_ANSWERS[1]);
+  const select = makeSelectInteraction({ channel, userId, values: [SELECT_ANSWER] });
+  await manager.handleHoursSelect(select);
+  return select;
+}
+
+async function finishRemaining(manager, channel, userId) {
+  for (const answer of REST_ANSWERS) {
+    await sendAnswer(manager, channel, userId, answer);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pure helpers
+// ---------------------------------------------------------------------------
+
+test('application has 10 questions with question 3 as the hours dropdown', () => {
+  assert.equal(APPLICATION_QUESTIONS.length, 10);
+  assert.match(APPLICATION_QUESTIONS[0].text, /How old are you/);
+  assert.match(APPLICATION_QUESTIONS[0].text, /Roblox username/);
+  assert.match(APPLICATION_QUESTIONS[1].text, /FRP, VDM, and RDM/);
+  assert.equal(APPLICATION_QUESTIONS[2].type, 'select');
+  assert.match(APPLICATION_QUESTIONS[2].text, /How many hours a week/);
+  assert.deepEqual(APPLICATION_QUESTIONS[2].options, HOURS_OPTIONS);
+  assert.equal(HOURS_OPTIONS.includes('9-12 Hours a week'), true);
+  assert.equal(APPLICATION_QUESTIONS[9].text, 'How would you describe your leadership skills?');
+  assert.equal(APPLICATION_QUESTIONS.filter((q) => q.type !== 'select').length, 9);
+});
+
+test('cleanAnswer validates empty, whitespace, length and normalises newlines', () => {
+  assert.equal(cleanAnswer('').ok, false);
+  assert.equal(cleanAnswer('   ').ok, false);
+  assert.equal(cleanAnswer(null).ok, false);
+  assert.deepEqual(cleanAnswer('  hello\r\nworld  '), { ok: true, value: 'hello\nworld' });
+  assert.equal(cleanAnswer('a'.repeat(1000)).ok, true);
+  const tooLong = cleanAnswer('a'.repeat(1001));
+  assert.equal(tooLong.ok, false);
+  assert.match(tooLong.error, /1000/);
+});
+
+test('formatDuration renders minutes, hours and days', () => {
+  assert.equal(formatDuration(30 * 1000), '1m');
+  assert.equal(formatDuration(45 * 60 * 1000), '45m');
+  assert.equal(formatDuration(2 * 60 * 60 * 1000), '2h 0m');
+  assert.equal(formatDuration((24 + 3) * 60 * 60 * 1000), '1d 3h');
+});
+
+test('pickChannelName sanitises usernames and avoids collisions', () => {
+  assert.equal(pickChannelName({ username: 'Lost In Her', id: '42' }), 'staff-app-lost-in-her');
+  assert.equal(pickChannelName({ username: '🔥🔥', id: '42' }), 'staff-app-applicant');
+  assert.equal(
+    pickChannelName({ username: 'Lost In Her', id: '123456' }, ['staff-app-lost-in-her']),
+    'staff-app-lost-in-her-3456',
+  );
+  assert.equal(
+    pickChannelName({ username: 'Lost In Her', id: '123456' }, [
+      'staff-app-lost-in-her',
+      'staff-app-lost-in-her-3456',
+    ]),
+    'staff-app-lost-in-her-2',
+  );
+});
+
+test('buildPanelPayload is the Option 5 community panel with the Apply Now button', () => {
+  const payload = buildPanelPayload();
+  assert.equal(payload.embeds.length, 1);
+  assert.equal(payload.embeds[0].title, '🚨 Staff Applications Are Open!');
+  assert.match(payload.embeds[0].description, /Ready to step up\?/);
+  assert.match(payload.embeds[0].description, /What you need:/);
+  assert.match(payload.embeds[0].description, /What happens when you click Apply:/);
+  assert.match(payload.embeds[0].description, /Ownership receives your application/);
+  assert.match(payload.embeds[0].description, /Think you’ve got what it takes\?/);
+  assert.deepEqual(payload.components, [
+    {
+      type: 1,
+      components: [
+        {
+          type: 2,
+          style: 1,
+          label: 'Apply Now',
+          emoji: { name: '🚀' },
+          custom_id: PANEL_BUTTON_ID,
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(payload.allowedMentions, { parse: [] });
+});
+
+test('buildIntroMessage and buildQuestionMessage format text and select questions', () => {
+  const intro = buildIntroMessage(APPLICANT);
+  assert.equal(intro.content, '<@42>');
+  assert.match(intro.embeds[0].description, /10 questions/);
+  assert.deepEqual(intro.allowedMentions, { parse: [], users: ['42'] });
+
+  const first = buildQuestionMessage(APPLICATION_QUESTIONS[0], 0);
+  assert.equal(first.embeds[0].description, `**1/10.** ${APPLICATION_QUESTIONS[0].text}`);
+  assert.equal(first.components, undefined);
+
+  const hours = buildQuestionMessage(APPLICATION_QUESTIONS[2], 2);
+  const menu = hours.components[0].components[0];
+  assert.equal(menu.type, 3);
+  assert.equal(menu.custom_id, HOURS_SELECT_ID);
+  assert.equal(menu.options.length, 4);
+  assert.equal(menu.options.some((o) => o.label === SELECT_ANSWER), true);
+  assert.match(hours.content, /\*\*3\/10\.\*\*/);
+});
+
+test('buildApplicationEmbeds includes all answers and splits long applications', () => {
+  const answers = REST_ANSWERS.slice();
+  const short = buildApplicationEmbeds(
+    {
+      userId: '42',
+      userTag: 'lostinher#0001',
+      answers: [
+        TEXT_ANSWERS[0],
+        TEXT_ANSWERS[1],
+        SELECT_ANSWER,
+        ...answers,
+      ],
+    },
+    new Date('2027-01-01T00:00:00Z'),
+  );
+  assert.equal(short.length, 1);
+  const text = JSON.stringify(short);
+  assert.match(text, /<@42>/);
+  assert.match(text, /lostinher#0001/);
+  assert.match(text, /9-12 Hours a week/);
+  assert.match(text, /How would you describe your leadership skills\?/);
+  assert.equal(short[0].fields.length, 13); // 3 header fields + 10 questions
+  assert.equal(short[0].footer.text, 'TRP | Texas Roleplay • Staff Applications');
+  assert.equal(short[0].timestamp, '2027-01-01T00:00:00.000Z');
+
+  const longAnswers = Array.from({ length: 10 }, (_, i) => `${i}:${'x'.repeat(995)}`);
+  const long = buildApplicationEmbeds({
+    userId: '42',
+    userTag: 'lostinher#0001',
+    answers: longAnswers,
+  });
+  assert.equal(long.length >= 2, true);
+  for (const embed of long) {
+    assert.equal(embed.fields.length <= 25, true);
+    for (const field of embed.fields) {
+      assert.equal(field.value.length <= 1024, true);
+      assert.equal(field.name.length <= 256, true);
+    }
+    const total =
+      (embed.title?.length || 0) +
+      (embed.footer?.text?.length || 0) +
+      embed.fields.reduce((sum, f) => sum + f.name.length + f.value.length, 0);
+    assert.equal(total <= 6000, true);
+  }
+  assert.equal(long.flatMap((embed) => embed.fields).length, 13); // 3 header fields + 10 questions
+  assert.equal(long[0].title, '📋 Staff Application — lostinher#0001');
+  for (const embed of long.slice(1)) {
+    assert.equal(embed.title, '📋 Staff Application (continued)');
+  }
+  assert.equal(long[0].footer, undefined);
+  assert.equal(long[long.length - 1].footer.text, 'TRP | Texas Roleplay • Staff Applications');
+});
+
+test('applicationPermissionOverwrites keeps the channel private to applicant and bot', () => {
+  const category = {
+    permissionOverwrites: {
+      cache: new Map([
+        ['role-staff', { id: 'role-staff', allow: new Set([PermissionFlagsBits.ViewChannel]) }],
+        ['role-other', { id: 'role-other', allow: new Set([PermissionFlagsBits.SendMessages]) }],
+      ]),
+    },
+  };
+  const overwrites = applicationPermissionOverwrites({
+    guild: { id: '111' },
+    applicantId: '42',
+    botId: '999',
+    category,
+  });
+
+  const find = (id) => overwrites.find((o) => o.id === id);
+  assert.deepEqual(find('111').deny, [PermissionFlagsBits.ViewChannel]);
+  assert.equal(find('42').allow.includes(PermissionFlagsBits.ViewChannel), true);
+  assert.equal(find('42').allow.includes(PermissionFlagsBits.SendMessages), true);
+  assert.equal(find('999').allow.includes(PermissionFlagsBits.ManageChannels), true);
+  assert.deepEqual(find('role-staff').deny, [PermissionFlagsBits.ViewChannel]);
+  assert.equal(find('role-other'), undefined);
+});
+
+// ---------------------------------------------------------------------------
+// Manager flows
+// ---------------------------------------------------------------------------
+
+test('startApplication creates a private channel and asks question 1', async () => {
+  const { manager, guild, log, panel } = makeHarness();
+  const result = await manager.startApplication(guild, APPLICANT);
+
+  assert.equal(result.ok, true);
+  const channel = result.channel;
+  assert.equal(channel.name, 'staff-app-lost-in-her');
+  const options = channel.createOptions;
+  assert.equal(options.type, ChannelType.GuildText);
+  assert.equal(options.parent, '900');
+  assert.match(options.topic, /lostinher#0001/);
+
+  const everyoneOverwrite = options.permissionOverwrites.find((o) => o.id === '111');
+  assert.deepEqual(everyoneOverwrite.deny, [PermissionFlagsBits.ViewChannel]);
+  const applicantOverwrite = options.permissionOverwrites.find((o) => o.id === '42');
+  assert.equal(applicantOverwrite.allow.includes(PermissionFlagsBits.SendMessages), true);
+  const botOverwrite = options.permissionOverwrites.find((o) => o.id === '999');
+  assert.equal(botOverwrite.allow.includes(PermissionFlagsBits.ManageChannels), true);
+
+  assert.equal(channel.sent.length, 2);
+  assert.equal(channel.sent[0].content, '<@42>');
+  assert.equal(channel.sent[0].embeds[0].title, '📋 Staff Application');
+  assert.match(channel.sent[1].embeds[0].description, /^\*\*1\/10\.\*\*/);
+  assert.match(channel.sent[1].embeds[0].description, /How old are you/);
+
+  assert.equal(manager.getOpenForUser('111', '42').channelId, channel.id);
+  assert.equal(manager.getOpenForUser('111', '42').questionIndex, 0);
+
+  // Existing open application is returned instead of creating a second channel.
+  const again = await manager.startApplication(guild, APPLICANT);
+  assert.equal(again.ok, false);
+  assert.match(again.error, /already have an open staff application/);
+  assert.equal(again.channelId, channel.id);
+  assert.equal(guild.channels.created.length, 1);
+
+  // Channels used for lookup were not modified by starting.
+  assert.equal(log.sent.length, 0);
+  assert.equal(panel.sent.length, 0);
+});
+
+test('full application flow asks all questions, posts to staff-applications and sets cooldown', async () => {
+  const { manager, guild, log, clock } = makeHarness();
+  const { channel } = await manager.startApplication(guild, APPLICANT);
+
+  const select = await answerUntilSelect(manager, channel, '42');
+  assert.equal(select.updateCalls.length, 1);
+  assert.match(select.updateCalls[0].content, /Question answered/);
+  assert.match(select.updateCalls[0].content, /9-12 Hours a week/);
+  assert.deepEqual(select.updateCalls[0].components, []);
+  assert.equal(openQuestionIndex(manager), 3);
+
+  await finishRemaining(manager, channel, '42');
+
+  assert.equal(log.sent.length, 1);
+  assert.deepEqual(log.sent[0].allowedMentions, { parse: [] });
+  const posted = JSON.stringify(log.sent[0].embeds);
+  assert.match(posted, /<@42>/);
+  assert.match(posted, /lostinher#0001/);
+  assert.match(posted, new RegExp(TEXT_ANSWERS[0]));
+  assert.match(posted, /FRP = fail roleplay/);
+  assert.match(posted, /9-12 Hours a week/);
+  assert.match(posted, /I lead by example/);
+  assert.match(posted, /How old are you/);
+  assert.match(posted, /How would you describe your leadership skills/);
+
+  const successMessage = channel.sent[channel.sent.length - 1];
+  assert.equal(successMessage.embeds[0].title, '✅ Application submitted');
+  assert.equal(channel.deleted, true);
+  assert.equal(manager.getOpenForUser('111', '42'), null);
+  assert.equal(log.sent[0].content, undefined);
+
+  const cooldown = manager.getCooldownRemaining('111', '42');
+  assert.equal(cooldown, 24 * 60 * 60 * 1000);
+  const blocked = await manager.startApplication(guild, APPLICANT);
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.error, /You can apply again in 1d 0h/);
+
+  clock.now += 25 * 60 * 60 * 1000;
+  assert.equal(manager.getCooldownRemaining('111', '42'), 0);
+  const next = await manager.startApplication(guild, APPLICANT);
+  assert.equal(next.ok, true);
+  assert.notEqual(next.channel.id, channel.id);
+});
+
+// Helper reading the question index from the open state for the test above.
+function openQuestionIndex(manager) {
+  const entry = manager.getOpenForUser('111', '42');
+  return entry ? entry.questionIndex : -1;
+}
+
+test('answers are validated and only the applicant can answer in the channel', async () => {
+  const { manager, guild, log } = makeHarness();
+  const { channel } = await manager.startApplication(guild, APPLICANT);
+
+  const empty = await sendAnswer(manager, channel, '42', '   ');
+  assert.equal(empty.handled, true);
+  assert.equal(empty.replies.length, 1);
+  assert.match(empty.replies[0].embeds[0].description, /text answer/);
+
+  const tooLong = await sendAnswer(manager, channel, '42', 'a'.repeat(1001));
+  assert.equal(tooLong.handled, true);
+  assert.match(tooLong.replies[0].embeds[0].description, /1000/);
+
+  const otherUser = await sendAnswer(manager, channel, '77', 'hello');
+  assert.equal(otherUser.handled, false);
+  assert.equal(otherUser.replies.length, 0);
+
+  const notApplicationChannel = await sendAnswer(manager, { id: '500' }, '42', 'hello');
+  assert.equal(notApplicationChannel.handled, false);
+  assert.equal(manager.getOpenForUser('111', '42').questionIndex, 0);
+
+  // Valid answer advances to question 2.
+  const first = await sendAnswer(manager, channel, '42', TEXT_ANSWERS[0]);
+  assert.equal(first.handled, true);
+  assert.equal(first.replies.length, 0);
+  assert.equal(manager.getOpenForUser('111', '42').questionIndex, 1);
+  assert.match(channel.sent[channel.sent.length - 1].embeds[0].description, /^\*\*2\/10\.\*\*/);
+
+  await sendAnswer(manager, channel, '42', TEXT_ANSWERS[1]);
+  assert.equal(manager.getOpenForUser('111', '42').questionIndex, 2);
+
+  // Text message during the dropdown question gets a reminder and does not advance.
+  const textDuringSelect = await sendAnswer(manager, channel, '42', '9-12 Hours a week');
+  assert.equal(textDuringSelect.handled, true);
+  assert.match(textDuringSelect.replies[0].content, /dropdown above/);
+  assert.equal(manager.getOpenForUser('111', '42').questionIndex, 2);
+
+  // Another user cannot use the dropdown.
+  const intruder = makeSelectInteraction({ channel, userId: '77', values: [SELECT_ANSWER] });
+  const denied = await manager.handleHoursSelect(intruder);
+  assert.equal(denied, false);
+  assert.match(intruder.replyCalls[0].embeds[0].description, /not your application/);
+  assert.equal(manager.getOpenForUser('111', '42').questionIndex, 2);
+
+  // Invalid option rejected.
+  const badOption = makeSelectInteraction({ channel, userId: '42', values: ['500 Hours'] });
+  await manager.handleHoursSelect(badOption);
+  assert.match(badOption.replyCalls[0].embeds[0].description, /choose one of the options/);
+  assert.equal(manager.getOpenForUser('111', '42').questionIndex, 2);
+
+  // Reusing the dropdown after it was answered is rejected.
+  const select = makeSelectInteraction({ channel, userId: '42', values: [SELECT_ANSWER] });
+  await manager.handleHoursSelect(select);
+  assert.equal(manager.getOpenForUser('111', '42').questionIndex, 3);
+  const reuse = makeSelectInteraction({ channel, userId: '42', values: [SELECT_ANSWER] });
+  await manager.handleHoursSelect(reuse);
+  assert.match(reuse.replyCalls[0].embeds[0].description, /already been answered/);
+  assert.equal(manager.getOpenForUser('111', '42').questionIndex, 3);
+
+  assert.equal(log.sent.length, 0);
+});
+
+test('cancelApplication closes the channel and removes the open application', async () => {
+  const { manager, guild } = makeHarness();
+  const { channel } = await manager.startApplication(guild, APPLICANT);
+
+  const missing = await manager.cancelApplication(guild, '77');
+  assert.equal(missing.ok, false);
+
+  const result = await manager.cancelApplication(guild, '42');
+  assert.equal(result.ok, true);
+  assert.equal(result.channelId, channel.id);
+  assert.equal(channel.deleted, true);
+  assert.equal(manager.getOpenForUser('111', '42'), null);
+  assert.match(channel.sent[channel.sent.length - 1].embeds[0].title, /cancelled/i);
+});
+
+test('expireInactive closes old applications without giving a cooldown', async () => {
+  const { manager, guild, clock } = makeHarness();
+  const { channel } = await manager.startApplication(guild, APPLICANT);
+  await sendAnswer(manager, channel, '42', TEXT_ANSWERS[0]);
+
+  // Still within the 30 minute window.
+  clock.now += 10 * 60 * 1000;
+  assert.equal(await manager.expireInactive(), 0);
+  assert.ok(manager.getOpenForUser('111', '42'));
+
+  clock.now += 25 * 60 * 1000;
+  assert.equal(await manager.expireInactive(), 1);
+  assert.equal(channel.deleted, true);
+  assert.equal(manager.getOpenForUser('111', '42'), null);
+  assert.equal(manager.getCooldownRemaining('111', '42'), 0);
+  assert.match(channel.sent[channel.sent.length - 1].embeds[0].title, /expired/i);
+
+  const again = await manager.startApplication(guild, APPLICANT);
+  assert.equal(again.ok, true);
+});
+
+test('failed submission keeps answers and retries on the next message', async () => {
+  const { manager, guild, log } = makeHarness({ deleteDelayMs: 5000 });
+  const { channel } = await manager.startApplication(guild, APPLICANT);
+  await answerUntilSelect(manager, channel, '42');
+  for (const answer of REST_ANSWERS.slice(0, 6)) {
+    await sendAnswer(manager, channel, '42', answer);
+  }
+
+  // The last answer triggers submission, which fails.
+  const originalSend = log.send;
+  log.send = async () => {
+    throw new Error('Missing Access');
+  };
+  await sendAnswer(manager, channel, '42', REST_ANSWERS[6]);
+
+  const entry = manager.getOpenForUser('111', '42');
+  assert.ok(entry);
+  assert.equal(entry.status, 'post_failed');
+  assert.equal(entry.questionIndex, 10);
+  assert.equal(entry.answers.length, 10);
+  assert.equal(channel.deleted, false);
+  assert.match(channel.sent[channel.sent.length - 1].embeds[0].description, /could not submit/i);
+
+  // Restore the log channel; any message retries submission.
+  log.send = originalSend;
+  await sendAnswer(manager, channel, '42', 'retry');
+  assert.equal(log.sent.length, 1);
+  assert.equal(manager.getOpenForUser('111', '42'), null);
+  // deleteDelayMs is 5000 in this harness; the channel is scheduled to close, not deleted yet.
+  assert.equal(channel.deleted, false);
+});
+
+test('startApplication reports missing log channel and missing Manage Channels', async () => {
+  const harnessA = makeHarness();
+  harnessA.log.name = 'general';
+  const missingLog = await harnessA.manager.startApplication(harnessA.guild, APPLICANT);
+  assert.equal(missingLog.ok, false);
+  assert.match(missingLog.error, /staff applications channel was not found/);
+  assert.equal(harnessA.guild.channels.created.length, 0);
+
+  const harnessB = makeHarness();
+  harnessB.guild.members.me.permissions.has = () => false;
+  const noPerms = await harnessB.manager.startApplication(harnessB.guild, APPLICANT);
+  assert.equal(noPerms.ok, false);
+  assert.match(noPerms.error, /Manage Channels/);
+});
+
+test('open applications persist across manager restarts', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eh-applications-'));
+  try {
+    const first = makeHarness({ dataDir });
+    const { channel } = await first.manager.startApplication(first.guild, APPLICANT);
+    await sendAnswer(first.manager, channel, '42', TEXT_ANSWERS[0]);
+    await sendAnswer(first.manager, channel, '42', TEXT_ANSWERS[1]);
+
+    // Second manager sharing the data directory loads the saved progress.
+    const second = makeHarness({ dataDir });
+    const entry = second.manager.getOpenForUser('111', '42');
+    assert.ok(entry);
+    assert.equal(entry.channelId, channel.id);
+    assert.equal(entry.questionIndex, 2);
+    assert.deepEqual(entry.answers, TEXT_ANSWERS);
+
+    // Channel deleted while offline is cleaned up by handleChannelDelete.
+    assert.equal(second.manager.handleChannelDelete(channel.id), true);
+    assert.equal(second.manager.getOpenForUser('111', '42'), null);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('handleChannelDelete removes the abandoned application', async () => {
+  const { manager, guild } = makeHarness();
+  const { channel } = await manager.startApplication(guild, APPLICANT);
+  assert.equal(manager.handleChannelDelete(channel.id), true);
+  assert.equal(manager.getOpenForUser('111', '42'), null);
+  assert.equal(manager.handleChannelDelete(channel.id), false);
+});

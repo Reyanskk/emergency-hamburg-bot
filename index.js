@@ -16,11 +16,19 @@ const {
 const config = require('./config');
 const ranks = require('./ranks');
 const { findLogChannel, logChannelLabel, buildLogMessage } = require('./channels');
+const {
+  PANEL_BUTTON_ID,
+  HOURS_SELECT_ID,
+  buildPanelPayload,
+  createApplicationManager,
+} = require('./applications');
 const { startWebServer } = require('./web');
 const { version: BOT_VERSION } = require('./package.json');
 
 let client = null;
 let webServer = null;
+let applicationManager = null;
+let applicationSweepTimer = null;
 
 async function startWebPanel(readyClient) {
   if (!config.web.enabled) return;
@@ -229,6 +237,14 @@ function buildHelpEmbed() {
           '📣 `/promote` posts in the **promotions** channel · `/demote` posts in the **infractions** channel · `/infract` replies privately only.',
         ].join('\n'),
       },
+      {
+        name: 'Staff applications',
+        value: [
+          '`/apply setup` — post the **Apply Now** panel in the become-staff channel *(Manage Server)*',
+          '`/apply cancel` — cancel your open staff application',
+          'Click **Apply Now** to answer 10 questions in a private channel. Completed applications are posted to the staff applications channel.',
+        ].join('\n'),
+      },
     ],
     footer: { text: `Emergency Hamburg Rank Bot v${BOT_VERSION}` },
   };
@@ -432,6 +448,18 @@ const commands = [
       sub
         .setName('sync')
         .setDescription('Give current rank holders the matching division role'),
+    ),
+
+  new SlashCommandBuilder()
+    .setName('apply')
+    .setDescription('Staff applications: post the panel or cancel your application')
+    .addSubcommand((sub) =>
+      sub
+        .setName('setup')
+        .setDescription('Post the staff application panel in the become-staff channel'),
+    )
+    .addSubcommand((sub) =>
+      sub.setName('cancel').setDescription('Cancel your open staff application'),
     ),
 ].map((command) => command.toJSON());
 
@@ -1389,6 +1417,113 @@ async function handleInfract(interaction) {
 }
 
 // ---------------------------------------------------------------------------
+// /apply and staff application panel
+// ---------------------------------------------------------------------------
+
+async function handleApplyCommand(interaction) {
+  const guild = interaction.guild;
+  if (!guild) {
+    await replyPrivate(interaction, errorEmbed('This command only works inside a server.'));
+    return;
+  }
+  if (!applicationManager) {
+    await replyPrivate(interaction, errorEmbed('Staff applications are not ready yet. Try again in a moment.'));
+    return;
+  }
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const sub = interaction.options.getSubcommand();
+
+  if (sub === 'setup') {
+    const actor = await getMember(guild, interaction.user.id);
+    if (!canUseSetup(actor, guild)) {
+      await replyEdit(
+        interaction,
+        errorEmbed('You need **Manage Server** (or be the server owner) to post the application panel.'),
+      );
+      return;
+    }
+    const channel = findLogChannel(guild, config.channels.becomeStaff);
+    if (!channel) {
+      await replyEdit(
+        interaction,
+        errorEmbed(
+          `I could not find ${logChannelLabel(config.channels.becomeStaff)}. Create it or set \`BECOME_STAFF_CHANNEL_ID\`.`,
+        ),
+      );
+      return;
+    }
+    try {
+      const sent = await channel.send(buildPanelPayload());
+      const link = `https://discord.com/channels/${guild.id}/${channel.id}/${sent.id}`;
+      await replyEdit(
+        interaction,
+        successEmbed(`Staff application panel posted in <#${channel.id}>.\n[Open the message](${link})`),
+      );
+    } catch (error) {
+      await replyEdit(
+        interaction,
+        errorEmbed(
+          `Could not post the panel in <#${channel.id}>: ${truncate(error.message || 'unknown error', 200)}`,
+        ),
+      );
+    }
+    return;
+  }
+
+  if (sub === 'cancel') {
+    const result = await applicationManager.cancelApplication(guild, interaction.user.id);
+    if (!result.ok) {
+      await replyEdit(interaction, errorEmbed(result.error));
+      return;
+    }
+    await replyEdit(
+      interaction,
+      successEmbed('Your staff application was cancelled and the channel was closed.'),
+    );
+    return;
+  }
+
+  await replyEdit(interaction, errorEmbed('Unknown /apply subcommand.'));
+}
+
+async function handleApplyButton(interaction) {
+  const guild = interaction.guild;
+  if (!guild) {
+    await replyPrivate(interaction, errorEmbed('Applications can only be started inside the server.'));
+    return;
+  }
+  if (config.guildId && guild.id !== config.guildId) {
+    await replyPrivate(interaction, errorEmbed('Staff applications are not enabled in this server.'));
+    return;
+  }
+  if (!applicationManager) {
+    await replyPrivate(interaction, errorEmbed('Staff applications are not ready yet. Try again in a moment.'));
+    return;
+  }
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const result = await applicationManager.startApplication(guild, interaction.user);
+  if (!result.ok) {
+    const payload = errorEmbed(result.error);
+    if (result.channelId) {
+      payload.fields = [
+        { name: 'Your application', value: `<#${result.channelId}>`, inline: false },
+      ];
+    }
+    await replyEdit(interaction, payload);
+    return;
+  }
+
+  await replyEdit(
+    interaction,
+    successEmbed(
+      `Application started! Head to <#${result.channel.id}> to answer the questions.`,
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Other commands
 // ---------------------------------------------------------------------------
 
@@ -1485,6 +1620,10 @@ async function handleCommand(interaction) {
       await handleSetupCommand(interaction);
       break;
 
+    case 'apply':
+      await handleApplyCommand(interaction);
+      break;
+
     default:
       await replyPrivate(interaction, errorEmbed('Unknown command.'));
   }
@@ -1502,8 +1641,32 @@ async function start() {
   ranks.loadRoleMap();
 
   client = new Client({
-    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+    intents: [
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMembers,
+      GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.MessageContent,
+    ],
   });
+
+  applicationManager = createApplicationManager({
+    client,
+    dataDir: config.dataDir,
+    logChannel: config.channels.staffApplications,
+    panelChannel: config.channels.becomeStaff,
+    categoryId: config.applications.categoryId,
+    cooldownMs: config.applications.cooldownMs,
+    timeoutMs: config.applications.timeoutMs,
+  });
+
+  if (!applicationSweepTimer) {
+    applicationSweepTimer = setInterval(() => {
+      applicationManager
+        .expireInactive()
+        .catch((error) => console.warn('Application expiry sweep failed:', error.message || error));
+    }, 5 * 60 * 1000);
+    if (typeof applicationSweepTimer.unref === 'function') applicationSweepTimer.unref();
+  }
 
   client.once(Events.ClientReady, async (readyClient) => {
     console.log(`Logged in as ${readyClient.user.tag} (${readyClient.user.id})`);
@@ -1521,15 +1684,41 @@ async function start() {
     }
 
     await startWebPanel(readyClient);
+
+    applicationManager
+      .expireInactive()
+      .catch((error) => console.warn('Application expiry check failed:', error.message || error));
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {
-    if (!interaction.isChatInputCommand()) return;
     try {
-      await handleCommand(interaction);
+      if (interaction.isChatInputCommand()) {
+        await handleCommand(interaction);
+      } else if (interaction.isButton() && interaction.customId === PANEL_BUTTON_ID) {
+        await handleApplyButton(interaction);
+      } else if (
+        interaction.isStringSelectMenu() &&
+        interaction.customId === HOURS_SELECT_ID &&
+        applicationManager
+      ) {
+        await applicationManager.handleHoursSelect(interaction);
+      }
     } catch (error) {
       await handleInteractionError(interaction, error);
     }
+  });
+
+  client.on(Events.MessageCreate, async (message) => {
+    if (!applicationManager || !message.guildId || message.author?.bot) return;
+    try {
+      await applicationManager.handleMessage(message);
+    } catch (error) {
+      console.error('Staff application message handler failed:', error);
+    }
+  });
+
+  client.on(Events.ChannelDelete, (channel) => {
+    if (applicationManager) applicationManager.handleChannelDelete(channel.id);
   });
 
   client.on(Events.Error, (error) => console.error('Client error:', error));
@@ -1540,6 +1729,10 @@ async function start() {
 
 async function shutdown(signal) {
   console.log(`\nReceived ${signal}, shutting down...`);
+  if (applicationSweepTimer) {
+    clearInterval(applicationSweepTimer);
+    applicationSweepTimer = null;
+  }
   if (webServer) {
     await new Promise((resolve) => {
       webServer.close(() => resolve());
@@ -1555,6 +1748,13 @@ process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 
 start().catch((error) => {
-  console.error('Failed to start:', error.message || error);
+  const message = String(error?.message || error);
+  if (/disallowed intents/i.test(message)) {
+    console.error(
+      'Failed to start: enable "Message Content Intent" in the Discord Developer Portal → your application → Bot → Privileged Gateway Intents, then restart the bot.',
+    );
+  } else {
+    console.error('Failed to start:', message);
+  }
   process.exit(1);
 });

@@ -6,6 +6,7 @@ A Discord bot for the **Emergency Hamburg** server that runs the staff rank chai
 - `/infract` applies the red infraction roles: **Warning 1 → Warning 2 → Warning 3 → Strike 1 → Strike 2 → Strike 3**. It replies privately and does **not** post in any channel.
 - `/setup run` links the **existing** rank and division roles (nothing is created for them) and creates or recolours any missing infraction roles in the same red.
 - `/rank`, `/ranks`, `/help`, `/ping`, `/version`.
+- **Staff applications** — `/apply setup` posts an **Apply Now** panel in `#become-staff`. Clicking it opens a private channel where the bot asks 10 questions one at a time; the finished application is posted to `#staff-applications` for Ownership. `/apply cancel` cancels an open application.
 - **Optional web panel** — a small password-protected page hosted by the bot process (e.g. on your free Wispbyte subdomain) to send messages or embeds as the bot to **any** channel in the server. It only starts when `WEB_PORT` and `WEB_PASSWORD` are set.
 
 The rank roles and division roles are already in the server — the bot only links to them. If you are deploying fresh, see **[DEPLOY-WISPBYTE.md](DEPLOY-WISPBYTE.md)**.
@@ -71,6 +72,43 @@ Every member keeps exactly **one** rank role and the matching team/division role
 
 ---
 
+## Staff applications
+
+1. A staff/admin runs **`/apply setup`** (needs **Manage Server** or server owner). The bot posts the **🚨 Staff Applications Are Open!** panel with a **🚀 Apply Now** button in `#become-staff` (`🎖️・become-staff`).
+2. A member clicks **Apply Now**. The bot opens a **private channel** under the `🪖・Become-Staff!` category — only the applicant and the bot can see it — and asks the questions **one at a time**.
+3. Questions (answers by message, except question 3 which uses a dropdown):
+
+   | # | Question |
+   | --- | --- |
+   | 1 | How old are you? / What's your Roblox username? / What's your Discord username/display? |
+   | 2 | What do FRP, VDM, and RDM mean to you? |
+   | 3 | How many hours a week can you be active? *(dropdown: Less than 5 hours a week · 5-8 Hours a week · 9-12 Hours a week · 13+ Hours a week)* |
+   | 4 | What would you do if two people were arguing? |
+   | 5 | What is your timezone? |
+   | 6 | Why do you want to become a Staff member? |
+   | 7 | What makes you suitable for this position? |
+   | 8 | Do you have any previous staff experience? |
+   | 9 | What would you do if you made a mistake as a staff member? |
+   | 10 | How would you describe your leadership skills? |
+
+4. When question 10 is answered, the bot posts the full application (applicant mention, tag, user ID, timestamp, all 10 answers) in **`#staff-applications`** (`📋・staff-applications`) for Ownership, confirms in the private channel, and deletes the channel a few seconds later.
+
+Rules:
+
+- Only the applicant's own messages in their private channel are accepted as answers. Each text answer must be non-empty and ≤ 1000 characters.
+- **One open application at a time** per member. Clicking Apply while one is open points to the existing channel.
+- **24-hour cooldown** after submitting (change with `STAFF_APPLICATION_COOLDOWN_HOURS`).
+- **30 minutes of inactivity** expires an abandoned application and closes its channel (change with `STAFF_APPLICATION_TIMEOUT_MINUTES`). Expired/cancelled applications do **not** count as submitted and do not trigger the cooldown.
+- **`/apply cancel`** cancels your own open application and deletes its channel.
+- If the staff-applications channel is missing or posting fails, the answers stay saved and the applicant is told to send any message in the channel to retry.
+- The bot needs **Manage Channels** to create/delete applicant channels and **View Channel / Send Messages / Embed Links** in `#staff-applications`. `#become-staff` must allow the bot to send messages; `@everyone` does not need Send Messages there (the panel is bot-posted).
+
+**Required intent:** the bot reads answer messages, so **Message Content Intent** must be enabled in the Discord Developer Portal (Bot → Privileged Gateway Intents). Without it the bot fails to start with a message telling you to enable it.
+
+**Channels:** `#become-staff` (panel), `#staff-applications` (final posts), and the parent category for applicant channels (default: the category of `#become-staff`). Override with `BECOME_STAFF_CHANNEL_ID`, `STAFF_APPLICATION_CHANNEL_ID` and `STAFF_APPLICATION_CATEGORY_ID`. Open applications and cooldowns are saved in `data/applications.json`.
+
+---
+
 ## Web panel (send messages from a browser)
 
 An **optional** mini website served by the same bot process. Open it in a browser, log in with the panel password, pick any text/announcement channel in the server and send a plain message or an embed as the bot.
@@ -111,6 +149,8 @@ An **optional** mini website served by the same bot process. Open it in a browse
 | `/setup run` | Link existing rank/division roles; create/recolour infraction roles | **Manage Server** or server owner |
 | `/setup status` | Check every role, bot permission and role position | **Manage Server** or server owner |
 | `/setup sync` | Give all existing rank holders their matching division role (does not change rank roles) | **Manage Server** or server owner |
+| `/apply setup` | Post the **Apply Now** staff application panel in `#become-staff` | **Manage Server** or server owner |
+| `/apply cancel` | Cancel your own open staff application | Everyone |
 | `/help`, `/ping`, `/version` | Help, latency, version/uptime | Everyone |
 
 ### Access rules for `/promote`, `/demote`, `/infract`
@@ -128,7 +168,7 @@ An **optional** mini website served by the same bot process. Open it in a browse
 1. Open <https://discord.com/developers/applications> → **New Application** → name it `Emergency Hamburg`.
 2. **Bot** tab:
    - Click **Reset Token** → copy the token. That is your `DISCORD_TOKEN`. Keep it secret; resetting it invalidates the old one.
-   - Under **Privileged Gateway Intents**, enable **Server Members Intent**. (`Message Content Intent` is **not** needed.)
+   - Under **Privileged Gateway Intents**, enable **Server Members Intent** and **Message Content Intent**. (Message Content is required to read staff application answers; without it the bot will not start.)
 3. **OAuth2 → General**:
    - Copy the **Client ID** → this is `CLIENT_ID`.
    - Copy the **Application ID** too if asked; it is the same value.
@@ -136,10 +176,10 @@ An **optional** mini website served by the same bot process. Open it in a browse
 5. Invite the bot with this URL (replace `YOUR_CLIENT_ID`):
 
    ```
-   https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&permissions=268520448&integration_type=0&scope=bot%20applications.commands
+   https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&permissions=268520464&integration_type=0&scope=bot%20applications.commands
    ```
 
-   `268520448` grants: View Channels, Send Messages, Embed Links, Read Message History and **Manage Roles**.
+   `268520464` grants: View Channels, Send Messages, Embed Links, Read Message History, **Manage Channels** (for staff application channels) and **Manage Roles**.
 6. In the server: **Server Settings → Roles** → drag the bot's role **above** every rank role, division role and infraction role. Keep **Manage Roles** checked for the bot role.
 7. Put the `DISCORD_TOKEN`, `CLIENT_ID` and `GUILD_ID` values into the bot's environment (`.env` locally, or **Startup** variables on Wispbyte), then start/restart the bot.
 
@@ -174,7 +214,12 @@ If a rank or division role is missing, `/setup run` lists it. Create it in **Ser
 | `PROMOTIONS_CHANNEL_NAME` | optional | Name for the `/promote` log channel; default `promotions` (`#promotions`) |
 | `INFRACTIONS_CHANNEL_ID` | optional | Channel ID for `/demote` logs (wins over the name) |
 | `INFRACTIONS_CHANNEL_NAME` | optional | Name for the `/demote` log channel; default `infractions` (`#infractions`) |
-| `DATA_DIR` | optional | Folder for `data/roles.json` (linked role IDs); defaults to `./data` |
+| `BECOME_STAFF_CHANNEL_ID` / `BECOME_STAFF_CHANNEL_NAME` | optional | Where `/apply setup` posts the panel; default name `become-staff` (matches `🎖️・become-staff`) |
+| `STAFF_APPLICATION_CHANNEL_ID` / `STAFF_APPLICATION_CHANNEL_NAME` | optional | Where finished applications are posted; default name `staff-applications` (matches `📋・staff-applications`) |
+| `STAFF_APPLICATION_CATEGORY_ID` | optional | Category for applicant channels; default is the category of the become-staff channel |
+| `STAFF_APPLICATION_COOLDOWN_HOURS` | optional | Hours before a member can apply again after submitting; default `24` |
+| `STAFF_APPLICATION_TIMEOUT_MINUTES` | optional | Inactivity minutes before an abandoned application expires; default `30` |
+| `DATA_DIR` | optional | Folder for `data/roles.json` and `data/applications.json`; defaults to `./data` |
 | `WEB_PORT` | optional | Port for the web panel (e.g. the port from Wispbyte's server Address). Falls back to `PORT` / `SERVER_PORT`. Panel starts only if a port **and** password are set |
 | `WEB_PASSWORD` | optional | Password to log in to the web panel. Required for the panel to start |
 | `WEB_HOST` | optional | Bind address for the web panel; default `0.0.0.0` |
@@ -205,10 +250,12 @@ npm test
 | `index.js` | Discord client, slash commands, `/promote`, `/demote`, `/infract`, `/setup`, log posts, embeds |
 | `config.js` | Rank chain, tiers/division roles, infraction ladder, log channels, colour palette |
 | `ranks.js` | Role matching, `resolveGuildState`, `computeRankChange`, `computeInfractionChange`, division sync |
-| `channels.js` | Log channel lookup by ID or name (`#promotions`, `#infractions`) |
+| `channels.js` | Channel lookup by ID or name (`#promotions`, `#infractions`, `#become-staff`, `#staff-applications`) |
+| `applications.js` | Staff application questions, panel, validation, channel permissions and `ApplicationManager` |
 | `web.js` | Web panel HTTP server, login sessions, rate limits, channel listing and message sending |
 | `public/` | Web panel front end (`index.html`, `app.js`, `styles.css`, `favicon.svg`) |
-| `store.js` | JSON persistence for `data/roles.json` |
+| `store.js` | JSON persistence for `data/roles.json` and `data/applications.json` |
 | `tests/ranks.test.js`, `tests/channels.test.js` | Rank/division/infraction and log-channel unit tests (`node --test`) |
+| `tests/applications.test.js` | Staff application flow, validation, embed and permission tests (`node --test`) |
 | `tests/web.test.js` | Web panel helper and HTTP integration tests (`node --test`) |
 | `DEPLOY-WISPBYTE.md` | Hosting on the free Wispbyte server |

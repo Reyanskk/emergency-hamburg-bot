@@ -8,15 +8,15 @@ Follow **README.md → Discord Developer Portal setup**. Summary:
 
 1. Create the application at <https://discord.com/developers/applications>.
 2. **Bot → Reset Token** → copy it (this is `DISCORD_TOKEN`).
-3. **Bot → Privileged Gateway Intents** → enable **Server Members Intent** (Message Content is not needed).
+3. **Bot → Privileged Gateway Intents** → enable **Server Members Intent** and **Message Content Intent** (Message Content is required for staff application answers; without it the bot will not start).
 4. Copy the **Application ID** (`CLIENT_ID`) and your server's ID (`GUILD_ID`, via Discord Developer Mode).
 5. Invite the bot using this URL with your Client ID filled in:
 
    ```
-   https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&permissions=268520448&integration_type=0&scope=bot%20applications.commands
+   https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&permissions=268520464&integration_type=0&scope=bot%20applications.commands
    ```
 
-6. In **Server Settings → Roles**, drag the bot's role **above all rank, division and infraction roles**, and make sure it has **Manage Roles**.
+6. In **Server Settings → Roles**, drag the bot's role **above all rank, division and infraction roles**, and make sure it has **Manage Roles** and **Manage Channels** (needed to create/close staff application channels).
 
 ## 2. GitHub repository
 
@@ -44,6 +44,11 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
    | `MANAGER_ROLE_NAMES` | optional — comma-separated extra role names allowed to promote/demote/infract |
    | `PROMOTIONS_CHANNEL_ID` / `PROMOTIONS_CHANNEL_NAME` | optional — where `/promote` posts; defaults to the `#promotions` channel |
    | `INFRACTIONS_CHANNEL_ID` / `INFRACTIONS_CHANNEL_NAME` | optional — where `/demote` posts; defaults to the `#infractions` channel |
+   | `BECOME_STAFF_CHANNEL_ID` / `BECOME_STAFF_CHANNEL_NAME` | optional — where `/apply setup` posts the Apply Now panel; defaults to the `#become-staff` channel |
+   | `STAFF_APPLICATION_CHANNEL_ID` / `STAFF_APPLICATION_CHANNEL_NAME` | optional — where finished applications are posted; defaults to the `#staff-applications` channel |
+   | `STAFF_APPLICATION_CATEGORY_ID` | optional — category for private applicant channels; default is the `become-staff` channel's category (`🪖・Become-Staff!`) |
+   | `STAFF_APPLICATION_COOLDOWN_HOURS` | optional — cooldown after submitting an application; default `24` |
+   | `STAFF_APPLICATION_TIMEOUT_MINUTES` | optional — inactivity timeout for abandoned applications; default `30` |
    | `WEB_PORT` | optional — port for the web panel. Copy the number after `:` in the server's **Address** (e.g. `node.wispbyte.com:12345` → `12345`) |
    | `WEB_PASSWORD` | optional — a long secret password for the web panel (**secret**). The panel starts only when **both** `WEB_PORT` and `WEB_PASSWORD` are set |
    | `WEB_HOST` | optional — defaults to `0.0.0.0` (leave it alone on Wispbyte) |
@@ -64,6 +69,19 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
    This only runs `npm ci` on the first start (or after a dependency change), not on every restart.
 
 6. Go back to **Console** and click **Restart** (free servers cannot be restarted from anywhere else).
+
+## 3b. Staff applications (one-time setup)
+
+1. In the Discord Developer Portal → **Bot → Privileged Gateway Intents**, enable **Message Content Intent** and save. (Server Members Intent should already be on.)
+2. **Restart** the Wispbyte server from **Console** so it pulls the latest `main`, and check the log shows `Logged in as …`.
+3. In Discord, run **`/apply setup`** (you need **Manage Server** or be the server owner). The bot posts the **🚨 Staff Applications Are Open!** panel with a **🚀 Apply Now** button in `🎖️・become-staff`.
+4. Test: click **Apply Now** → a private `staff-app-…` channel opens under `🪖・Become-Staff!` → answer questions 1, 2, pick hours in question 3's dropdown, finish 4–10 → the application appears in `📋・staff-applications` and the private channel closes after a few seconds.
+5. Use **`/apply cancel`** in an open application to cancel it.
+
+Notes:
+- Applicant channels are private to the applicant and the bot, even if other roles can view the `🪖・Become-Staff!` category.
+- The bot needs **Manage Channels** (it already has Administrator on this server), and must be able to send messages in `🎖️・become-staff` and post embeds in `📋・staff-applications`.
+- Open applications and cooldowns are stored in `data/applications.json`; abandoned applications expire after 30 minutes of inactivity.
 
 ## 4. Web panel on Wispbyte (optional)
 
@@ -91,9 +109,9 @@ The bot can also serve a small **password-protected website** that lets you send
 
 ## 5. Verify
 
-1. The console should show `Logged in as <bot name>` and `Registered 9 slash commands in guild <GUILD_ID>`.
+1. The console should show `Logged in as <bot name>` and `Registered 10 slash commands in guild <GUILD_ID>`.
    If the web panel is configured, it should also show `Web panel listening on http://localhost:<WEB_PORT>`.
-2. Run `/version` in the server — it should show **v1.2.1**.
+2. Run `/version` in the server — it should show **v1.3.0**.
 3. Run `/setup run` (Manage Server). It should report:
    - rank roles linked (nothing created for ranks/divisions),
    - the six infraction roles **Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3** linked/created in red (`#DC2626`).
@@ -109,7 +127,10 @@ The bot can also serve a small **password-protected website** that lets you send
 ## Troubleshooting
 
 - **`DISCORD_TOKEN is missing`** — add `DISCORD_TOKEN` under Startup variables, then **Restart** from the console.
-- **`Used disallowed intents`** — enable **Server Members Intent** in the Developer Portal → Bot, then **Restart**.
+- **`Used disallowed intents`** / **`enable "Message Content Intent"`** — enable **Server Members Intent** and **Message Content Intent** in the Developer Portal → Bot → Privileged Gateway Intents, then **Restart**.
+- **`Staff applications channel was not found`** — check that `📋・staff-applications` exists (or set `STAFF_APPLICATION_CHANNEL_ID`), and that the bot can see it.
+- **`I could not find #become-staff`** — check that `🎖️・become-staff` exists (or set `BECOME_STAFF_CHANNEL_ID`), and that the bot can send messages there.
+- **Apply button does nothing / bot does not read answers** — **Message Content Intent** is off in the Developer Portal, or the bot was not restarted after enabling it. Check the console for `Used disallowed intents`.
 - **`GUILD_ID ... is not one of the bot’s servers`** — invite the bot to the server first (step 1), or fix `GUILD_ID`.
 - **Slash commands missing** — wait a few seconds and check the console for `Registered … slash commands`; guild commands register on startup.
 - **`I need Manage Roles`** — give the bot role **Manage Roles** (re-open the invite link to update permissions).

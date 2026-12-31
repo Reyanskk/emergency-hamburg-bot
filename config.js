@@ -29,6 +29,16 @@ function envBool(name, fallback = false) {
   return fallback;
 }
 
+function envNumber(name, fallback) {
+  const value = envText(name);
+  if (!value) return fallback;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : fallback;
+}
+
+const applicationCooldownHours = envNumber('STAFF_APPLICATION_COOLDOWN_HOURS', 24);
+const applicationTimeoutMinutes = envNumber('STAFF_APPLICATION_TIMEOUT_MINUTES', 30);
+
 // Web panel port: WEB_PORT wins, then PORT / SERVER_PORT (many hosts set these automatically).
 const webPortText = envText('WEB_PORT') || envText('PORT') || envText('SERVER_PORT');
 const webPort = /^\d+$/.test(webPortText) && Number(webPortText) > 0 ? Number(webPortText) : 0;
@@ -151,6 +161,26 @@ const config = {
       id: envId('INFRACTIONS_CHANNEL_ID'),
       name: envText('INFRACTIONS_CHANNEL_NAME', 'infractions'),
     },
+    // Where completed staff applications are posted for Ownership to review.
+    staffApplications: {
+      id: envId('STAFF_APPLICATION_CHANNEL_ID'),
+      name: envText('STAFF_APPLICATION_CHANNEL_NAME', 'staff-applications'),
+    },
+    // Channel containing the public "Apply Now" panel message.
+    becomeStaff: {
+      id: envId('BECOME_STAFF_CHANNEL_ID'),
+      name: envText('BECOME_STAFF_CHANNEL_NAME', 'become-staff'),
+    },
+  },
+
+  // Staff application settings. Applicant channels are created under
+  // STAFF_APPLICATION_CATEGORY_ID (defaults to the become-staff category).
+  applications: {
+    categoryId: envId('STAFF_APPLICATION_CATEGORY_ID'),
+    cooldownHours: applicationCooldownHours,
+    cooldownMs: applicationCooldownHours * 60 * 60 * 1000,
+    timeoutMinutes: applicationTimeoutMinutes,
+    timeoutMs: applicationTimeoutMinutes * 60 * 1000,
   },
 
   tiers,
