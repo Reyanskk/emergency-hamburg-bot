@@ -188,6 +188,10 @@ const config = {
     timeoutMinutes: applicationTimeoutMinutes,
     timeoutMs: applicationTimeoutMinutes * 60 * 1000,
     cooldownBypass: applicationCooldownBypass,
+    // Roles given when an application is accepted (in addition to the
+    // Trial Moderator rank and Moderation Division roles from the chain).
+    staffTeamRoleId: envId('STAFF_TEAM_ROLE_ID'),
+    staffTeamRoleName: envText('STAFF_TEAM_ROLE_NAME', 'Staff Team🛡️'),
   },
 
   tiers,

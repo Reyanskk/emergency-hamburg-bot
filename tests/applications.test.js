@@ -108,12 +108,66 @@ function makeFakeChannel(guild, { id, name, type = ChannelType.GuildText, parent
 function makeHarness(overrides = {}) {
   const cache = new Map();
   let nextId = 700;
+
+  const roleCache = new Map();
+  const makeRole = (id, name, position) => {
+    const role = { id, name, position };
+    roleCache.set(id, role);
+    return role;
+  };
+  const everyoneRole = makeRole('111', '@everyone', 0);
+  makeRole('201', 'Trial Moderator 🛡️', 40);
+  makeRole('202', 'Moderation Division', 38);
+  makeRole('203', 'Staff Team🛡️', 37);
+
+  const memberCache = new Map();
+  const roleAddCalls = [];
+  const makeMember = (id, initialRoles = []) => {
+    const owned = new Set(initialRoles.map(String));
+    const member = {
+      id: String(id),
+      user: { id: String(id), bot: false },
+      roleSet: owned,
+      roles: {
+        cache: {
+          has: (roleId) => owned.has(String(roleId)),
+          keys: () => owned.values(),
+        },
+        addCalls: [],
+        async add(ids, reason) {
+          const list = (Array.isArray(ids) ? ids : [ids]).map(String);
+          member.roles.addCalls.push({ ids: list, reason });
+          roleAddCalls.push({ memberId: String(id), ids: list, reason });
+          for (const roleId of list) owned.add(roleId);
+          return member;
+        },
+        async remove() {
+          return member;
+        },
+      },
+    };
+    return member;
+  };
+  const applicantMember = makeMember('42');
+  memberCache.set('42', applicantMember);
+
   const guild = {
     id: '111',
     name: 'Test Guild',
     ownerId: 'owner-id',
-    roles: { everyone: { id: '111' } },
-    members: { me: { permissions: { has: () => true } } },
+    roles: { everyone: everyoneRole, cache: roleCache },
+    members: {
+      me: {
+        id: '999',
+        permissions: { has: () => true },
+        roles: {
+          highest: { position: 100 },
+          cache: { has: () => false, keys: () => [][Symbol.iterator]() },
+        },
+      },
+      cache: memberCache,
+      fetch: async (id) => memberCache.get(String(id)) || null,
+    },
     channels: {
       cache,
       created: [],
@@ -189,7 +243,23 @@ function makeHarness(overrides = {}) {
     ...overrides,
   });
 
-  return { manager, guild, client, clock, category, log, panel, makeChannel, dmUsers };
+  return {
+    manager,
+    guild,
+    client,
+    clock,
+    category,
+    log,
+    panel,
+    makeChannel,
+    dmUsers,
+    roleCache,
+    memberCache,
+    roleAddCalls,
+    applicantMember,
+    makeMember,
+    makeRole,
+  };
 }
 
 async function submitFullApplication(harness, applicant = APPLICANT) {
@@ -755,9 +825,9 @@ test('submitApplication adds Accept/Deny buttons and tracks a pending review', a
   assert.equal(review.userTag, 'lostinher#0001');
 });
 
-test('accept updates the application post, removes buttons and does not DM', async () => {
+test('accept gives Staff Team, Trial Moderator and Moderation Division, updates the post and does not DM', async () => {
   const harness = makeHarness();
-  const { manager, guild, dmUsers } = harness;
+  const { manager, guild, dmUsers, applicantMember, roleAddCalls } = harness;
   const { message } = await submitFullApplication(harness);
 
   const result = await manager.decideReview({
@@ -772,6 +842,20 @@ test('accept updates the application post, removes buttons and does not DM', asy
   assert.equal(result.review.status, 'accepted');
   assert.equal(result.review.decidedBy, '900');
   assert.equal(result.review.decidedAt, harness.clock.now);
+
+  // Staff Team🛡️ (203), Trial Moderator 🛡️ (201), Moderation Division (202).
+  assert.equal(result.addedRoles, 3);
+  assert.deepEqual(
+    result.grantedRoles.map((role) => role.id).sort(),
+    ['201', '202', '203'],
+  );
+  assert.equal(roleAddCalls.length, 1);
+  assert.equal(roleAddCalls[0].memberId, '42');
+  assert.deepEqual(roleAddCalls[0].ids.slice().sort(), ['201', '202', '203']);
+  assert.match(roleAddCalls[0].reason, /Staff application accepted/);
+  for (const roleId of ['201', '202', '203']) {
+    assert.equal(applicantMember.roleSet.has(roleId), true);
+  }
 
   assert.equal(message.edits.length, 1);
   const edit = message.edits[0];
@@ -795,7 +879,7 @@ test('accept updates the application post, removes buttons and does not DM', asy
 
 test('deny updates the post and DMs the applicant with the optional reason', async () => {
   const harness = makeHarness();
-  const { manager, guild, dmUsers } = harness;
+  const { manager, guild, dmUsers, applicantMember } = harness;
   const { message } = await submitFullApplication(harness);
 
   const result = await manager.decideReview({
@@ -811,6 +895,10 @@ test('deny updates the post and DMs the applicant with the optional reason', asy
   assert.equal(result.review.status, 'denied');
   assert.equal(result.review.reason, 'Not enough detail in your answers');
   assert.deepEqual(message.components, []);
+  // Denying never gives staff roles.
+  assert.equal(applicantMember.roles.addCalls.length, 0);
+  assert.equal(applicantMember.roleSet.size, 0);
+  assert.deepEqual(result.grantedRoles, []);
 
   const text = JSON.stringify(message.edits[0].embeds);
   assert.match(text, /Denied/);
@@ -987,4 +1075,84 @@ test('custom cooldown bypass matches a user id', async () => {
   await submitFullApplication(harness, APPLICANT);
   const again = await manager.startApplication(guild, APPLICANT);
   assert.equal(again.ok, true);
+});
+
+test('accept only adds the accept roles the applicant does not already have', async () => {
+  const harness = makeHarness();
+  const { manager, guild, roleAddCalls, applicantMember } = harness;
+  const { message } = await submitFullApplication(harness);
+  applicantMember.roleSet.add('201'); // already a Trial Moderator
+
+  const result = await manager.decideReview({
+    guild,
+    messageId: message.id,
+    decision: 'accepted',
+    reviewerId: '900',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.addedRoles, 2);
+  assert.deepEqual(roleAddCalls[0].ids.slice().sort(), ['202', '203']);
+  assert.equal(roleAddCalls[0].ids.includes('201'), false);
+});
+
+test('accept fails without recording when an accept role is missing, and works after it is restored', async () => {
+  const harness = makeHarness();
+  const { manager, guild, roleCache, roleAddCalls } = harness;
+  const { message } = await submitFullApplication(harness);
+  const staffRole = roleCache.get('203');
+  roleCache.delete('203');
+
+  const failed = await manager.decideReview({
+    guild,
+    messageId: message.id,
+    decision: 'accepted',
+    reviewerId: '900',
+  });
+  assert.equal(failed.ok, false);
+  assert.match(failed.error, /Staff Team/);
+  assert.equal(manager.getReview(message.id).status, 'pending');
+  assert.equal(message.edits.length, 0);
+  assert.equal(roleAddCalls.length, 0);
+
+  roleCache.set('203', staffRole);
+  const ok = await manager.decideReview({
+    guild,
+    messageId: message.id,
+    decision: 'accepted',
+    reviewerId: '900',
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(manager.getReview(message.id).status, 'accepted');
+});
+
+test('accept fails without recording when the applicant left or role assignment is rejected', async () => {
+  const left = makeHarness();
+  await submitFullApplication(left);
+  left.memberCache.delete('42');
+  const messageId = left.manager.getReview([...left.log.messageStore.keys()][0])?.messageId;
+  const leftResult = await left.manager.decideReview({
+    guild: left.guild,
+    messageId,
+    decision: 'accepted',
+    reviewerId: '900',
+  });
+  assert.equal(leftResult.ok, false);
+  assert.match(leftResult.error, /no longer in the server/);
+  assert.equal(left.manager.getReview(messageId).status, 'pending');
+
+  const rejected = makeHarness();
+  await submitFullApplication(rejected);
+  const rid = [...rejected.log.messageStore.keys()][0];
+  rejected.applicantMember.roles.add = async () => {
+    throw new Error('Missing Permissions');
+  };
+  const rejectedResult = await rejected.manager.decideReview({
+    guild: rejected.guild,
+    messageId: rid,
+    decision: 'accepted',
+    reviewerId: '900',
+  });
+  assert.equal(rejectedResult.ok, false);
+  assert.match(rejectedResult.error, /Missing Permissions/);
+  assert.equal(rejected.manager.getReview(rid).status, 'pending');
 });

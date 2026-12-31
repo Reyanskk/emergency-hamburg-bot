@@ -49,6 +49,7 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
    | `STAFF_APPLICATION_CATEGORY_ID` | optional — category for private applicant channels; default is the `become-staff` channel's category (`🪖・Become-Staff!`) |
    | `STAFF_APPLICATION_COOLDOWN_HOURS` | optional — cooldown after submitting an application; default `24` |
    | `STAFF_APPLICATION_COOLDOWN_BYPASS` | optional — comma-separated usernames/IDs that skip the cooldown (`quinn.js` and `lostinher` are always exempt) |
+   | `STAFF_TEAM_ROLE_ID` / `STAFF_TEAM_ROLE_NAME` | optional — staff role given on acceptance; default `Staff Team🛡️` (Trial Moderator + Moderation Division come from the rank chain) |
    | `STAFF_APPLICATION_TIMEOUT_MINUTES` | optional — inactivity timeout for abandoned applications; default `30` |
    | `WEB_PORT` | optional — port for the web panel. Copy the number after `:` in the server's **Address** (e.g. `node.wispbyte.com:12345` → `12345`) |
    | `WEB_PASSWORD` | optional — a long secret password for the web panel (**secret**). The panel starts only when **both** `WEB_PORT` and `WEB_PASSWORD` are set |
@@ -77,7 +78,7 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
 2. **Restart** the Wispbyte server from **Console** so it pulls the latest `main`, and check the log shows `Logged in as …`.
 3. In Discord, run **`/apply setup`** (you need **Manage Server** or be the server owner). The bot posts the **🚨 Staff Applications Are Open!** panel with a **🚀 Apply Now** button in `🎖️・become-staff`.
 4. Test: click **Apply Now** → a private `staff-app-…` channel opens under `🪖・Become-Staff!` → answer questions 1, 2, pick hours in question 3's dropdown, finish 4–10 → the application appears in `📋・staff-applications` with **✅ Accept** / **❌ Deny** buttons, and the private channel closes after a few seconds.
-5. As Ownership, click **✅ Accept** on a test application → the buttons disappear and the post gains a “✅ Accepted by …” Review field. Click **❌ Deny** on another test application → enter an optional reason in the pop-up → the post shows “❌ Denied by …” and the applicant receives a DM with the denial and reason.
+5. As Ownership, click **✅ Accept** on a test application → the applicant is given **Staff Team🛡️**, **Trial Moderator** and **Moderation Division**, the buttons disappear and the post gains a “✅ Accepted by …” Review field. Click **❌ Deny** on another test application → enter an optional reason in the pop-up → the post shows “❌ Denied by …” and the applicant receives a DM with the denial and reason.
 6. Use **`/apply cancel`** in an open application to cancel it.
 
 Notes:
@@ -113,7 +114,7 @@ The bot can also serve a small **password-protected website** that lets you send
 
 1. The console should show `Logged in as <bot name>` and `Registered 10 slash commands in guild <GUILD_ID>`.
    If the web panel is configured, it should also show `Web panel listening on http://localhost:<WEB_PORT>`.
-2. Run `/version` in the server — it should show **v1.4.2**.
+2. Run `/version` in the server — it should show **v1.5.0**.
 3. Run `/setup run` (Manage Server). It should report:
    - rank roles linked (nothing created for ranks/divisions),
    - the six infraction roles **Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3** linked/created in red (`#DC2626`).

@@ -3,6 +3,8 @@
 const path = require('path');
 const { ChannelType, PermissionFlagsBits, MessageFlags } = require('discord.js');
 
+const config = require('./config');
+const ranks = require('./ranks');
 const { readJson, writeJson, isRecord } = require('./store');
 const { findLogChannel } = require('./channels');
 
@@ -974,6 +976,18 @@ class ApplicationManager {
       };
     }
 
+    // Accepting an application gives the Staff Team, Trial Moderator and
+    // Moderation Division roles. Do this before recording the decision so a
+    // missing role / failed role update can be fixed and Accept clicked again.
+    let grantedRoles = [];
+    let addedRoles = 0;
+    if (decision === 'accepted') {
+      const grant = await this.grantAcceptRoles(guild, review.userId);
+      if (!grant.ok) return { ok: false, error: grant.error };
+      grantedRoles = grant.roles;
+      addedRoles = grant.added;
+    }
+
     review.status = decision;
     review.decidedBy = String(reviewerId || '');
     review.decidedAt = this.now();
@@ -1016,7 +1030,84 @@ class ApplicationManager {
       }
     }
 
-    return { ok: true, review: { ...review }, edited, dmSent, dmError };
+    return {
+      ok: true,
+      review: { ...review },
+      edited,
+      dmSent,
+      dmError,
+      grantedRoles,
+      addedRoles,
+    };
+  }
+
+  // Staff Team (name matched ignoring emoji, e.g. "Staff Team🛡️") plus the
+  // lowest rank (Trial Moderator) and Moderation Division from the rank chain.
+  async grantAcceptRoles(guild, userId) {
+    const state = ranks.resolveGuildState(guild);
+    const trial = state.chain.find((entry) => entry.key === 'trialModerator');
+    const moderation = state.tiers?.moderation;
+    const staffTeam = config.applications.staffTeamRoleId
+      ? guild.roles?.cache?.get?.(config.applications.staffTeamRoleId) || null
+      : ranks.findRoleByName(guild, config.applications.staffTeamRoleName);
+
+    const missing = [];
+    if (!staffTeam) missing.push(`\`${config.applications.staffTeamRoleName}\``);
+    if (!trial?.role) missing.push('`Trial Moderator 🛡️`');
+    if (!moderation?.role) missing.push(`\`${config.tiers.moderation.roleName}\``);
+    if (missing.length) {
+      return {
+        ok: false,
+        error: `I could not find these roles: ${missing.join(
+          ', ',
+        )}. Create them or run \`/setup run\`, then click Accept again.`,
+      };
+    }
+
+    const id = String(userId);
+    const member =
+      guild.members?.cache?.get?.(id) ||
+      (typeof guild.members?.fetch === 'function'
+        ? await guild.members.fetch(id).catch(() => null)
+        : null);
+    if (!member) {
+      return {
+        ok: false,
+        error: 'The applicant is no longer in the server, so I could not give them the staff roles.',
+      };
+    }
+
+    const roles = [staffTeam, trial.role, moderation.role];
+    const seen = new Set();
+    const uniqueRoles = roles.filter((role) => {
+      const roleId = String(role.id);
+      if (seen.has(roleId)) return false;
+      seen.add(roleId);
+      return true;
+    });
+    const toAdd = uniqueRoles
+      .map((role) => String(role.id))
+      .filter((roleId) => !member.roles?.cache?.has?.(roleId));
+
+    try {
+      if (toAdd.length) {
+        await member.roles.add(toAdd, `Staff application accepted (${id})`);
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        error: `I could not give the staff roles: ${truncateText(
+          error?.message || 'unknown error',
+          200,
+        )}`,
+      };
+    }
+
+    return {
+      ok: true,
+      roles: uniqueRoles.map((role) => ({ id: String(role.id), name: role.name })),
+      added: toAdd.length,
+    };
   }
 
   async closeChannel(channel, entry, delayMs) {

@@ -94,7 +94,7 @@ Every member keeps exactly **one** rank role and the matching team/division role
 4. When question 10 is answered, the bot posts the full application (applicant mention, tag, user ID, timestamp, all 10 answers) in **`#staff-applications`** (`📋・staff-applications`) for Ownership, confirms in the private channel, and deletes the channel a few seconds later.
 5. Each application post has **✅ Accept** and **❌ Deny** buttons for Ownership:
    - Only the server owner, members with **Manage Server**, or members holding an **Ownership Team** rank can use them.
-   - **Accept** removes the buttons and adds a `Review` field (“✅ Accepted by @reviewer”) to the post. No DM is sent on accept.
+   - **Accept** gives the applicant the **Staff Team🛡️** role, the lowest rank **Trial Moderator 🛡️**, and the **Moderation Division** role (roles they already have are skipped), then removes the buttons and adds a `Review` field (“✅ Accepted by @reviewer”) to the post. No DM is sent on accept. If one of those roles is missing, the applicant left the server, or Discord rejects the role update, the acceptance is **not** recorded and the reviewer sees why — fix it and click Accept again.
    - **Deny** opens a pop-up asking for an optional reason (up to 500 characters), then removes the buttons, adds “❌ Denied by @reviewer — Reason” to the post, and **DMs the applicant** with the denial and reason. If the applicant has DMs closed, the denial is still recorded and the reviewer is told the DM failed.
    - A decision is final and saved in `data/applications.json`; a second click says it was already accepted/denied.
 
@@ -225,6 +225,7 @@ If a rank or division role is missing, `/setup run` lists it. Create it in **Ser
 | `STAFF_APPLICATION_CATEGORY_ID` | optional | Category for applicant channels; default is the category of the become-staff channel |
 | `STAFF_APPLICATION_COOLDOWN_HOURS` | optional | Hours before a member can apply again after submitting; default `24` |
 | `STAFF_APPLICATION_COOLDOWN_BYPASS` | optional | Comma-separated usernames, display names or user IDs exempt from the cooldown. `quinn.js` and `lostinher` are always exempt |
+| `STAFF_TEAM_ROLE_ID` / `STAFF_TEAM_ROLE_NAME` | optional | Staff role given on acceptance; default name `Staff Team🛡️` (emoji/punctuation ignored when matching, so `Staff Team` also matches). Trial Moderator and Moderation Division come from the rank chain |
 | `STAFF_APPLICATION_TIMEOUT_MINUTES` | optional | Inactivity minutes before an abandoned application expires; default `30` |
 | `DATA_DIR` | optional | Folder for `data/roles.json` and `data/applications.json`; defaults to `./data` |
 | `WEB_PORT` | optional | Port for the web panel (e.g. the port from Wispbyte's server Address). Falls back to `PORT` / `SERVER_PORT`. Panel starts only if a port **and** password are set |

@@ -234,7 +234,7 @@ function buildHelpEmbed() {
           '`/apply setup` — post the **Apply Now** panel in the become-staff channel *(Manage Server)*',
           '`/apply cancel` — cancel your open staff application',
           'Click **Apply Now** to answer 10 questions in a private channel. Completed applications are posted to the staff applications channel.',
-          'Ownership reviews each post with ✅ **Accept** / ❌ **Deny** (Deny asks for an optional reason and DMs the applicant).',
+          'Ownership reviews each post with ✅ **Accept** / ❌ **Deny**. Accept gives **Staff Team🛡️**, **Trial Moderator 🛡️** and **Moderation Division**; Deny asks for an optional reason and DMs the applicant.',
         ].join('\n'),
       },
     ],
@@ -1566,7 +1566,13 @@ async function handleReviewAccept(interaction, parsed) {
     await replyEdit(interaction, errorEmbed(result.error));
     return;
   }
-  const lines = [`✅ Application accepted. Contact <@${review.userId}> with the next steps.`];
+  const roleNames = (result.grantedRoles || []).map((role) => `<@&${role.id}>`).join(', ');
+  const lines = [
+    `✅ Application accepted. Gave ${roleNames || 'the staff roles'} to <@${review.userId}>${
+      result.addedRoles === 0 ? ' (they already had them)' : ''
+    }.`,
+    'Contact them with the next steps.',
+  ];
   if (!result.edited) lines.push('⚠️ I could not update the application post.');
   await replyEdit(interaction, successEmbed(lines.join('\n')));
 }
