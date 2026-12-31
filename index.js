@@ -21,6 +21,8 @@ const {
   PANEL_BUTTON_ID,
   HOURS_SELECT_ID,
   buildPanelPayload,
+  buildReviewModal,
+  parseReviewCustomId,
   createApplicationManager,
 } = require('./applications');
 const { startWebServer } = require('./web');
@@ -141,6 +143,18 @@ function canUseSetup(member, guild) {
   return Boolean(member.permissions?.has(PermissionFlagsBits.ManageGuild));
 }
 
+// Staff applications are reviewed by Ownership: the server owner, members with
+// Manage Server, or members holding an Ownership Team rank.
+function canReviewApplications(member, guild) {
+  if (!member || !guild) return false;
+  if (canUseSetup(member, guild)) return true;
+  const state = ranks.resolveGuildState(guild);
+  return state.chain.some(
+    (entry) =>
+      entry.tier === 'ownership' && entry.roleId && member.roles?.cache?.has(entry.roleId),
+  );
+}
+
 function canManageRanks(member, guild, state) {
   if (!member || !guild) return false;
   if (member.id === guild.ownerId) return true;
@@ -220,6 +234,7 @@ function buildHelpEmbed() {
           '`/apply setup` — post the **Apply Now** panel in the become-staff channel *(Manage Server)*',
           '`/apply cancel` — cancel your open staff application',
           'Click **Apply Now** to answer 10 questions in a private channel. Completed applications are posted to the staff applications channel.',
+          'Ownership reviews each post with ✅ **Accept** / ❌ **Deny** (Deny asks for an optional reason and DMs the applicant).',
         ].join('\n'),
       },
     ],
@@ -1491,6 +1506,122 @@ async function handleApplyButton(interaction) {
 }
 
 // ---------------------------------------------------------------------------
+// Staff application review (Accept / Deny on the posted application)
+// ---------------------------------------------------------------------------
+
+async function loadReviewContext(interaction, { userId, messageId }) {
+  const guild = interaction.guild;
+  if (!guild) {
+    await replyPrivate(interaction, errorEmbed('Applications can only be reviewed inside the server.'));
+    return null;
+  }
+  if (!applicationManager) {
+    await replyPrivate(interaction, errorEmbed('Staff applications are not ready yet. Try again in a moment.'));
+    return null;
+  }
+  const actor = await getMember(guild, interaction.user.id);
+  if (!canReviewApplications(actor, guild)) {
+    await replyPrivate(
+      interaction,
+      errorEmbed(
+        'Only Ownership (server owner, Manage Server, or an Ownership Team rank) can review applications.',
+      ),
+    );
+    return null;
+  }
+  const review = applicationManager.getReview(messageId);
+  if (!review) {
+    await replyPrivate(interaction, errorEmbed('This application is not tracked anymore.'));
+    return null;
+  }
+  if (String(review.userId) !== String(userId)) {
+    await replyPrivate(interaction, errorEmbed('These buttons do not match this application.'));
+    return null;
+  }
+  if (review.status !== 'pending') {
+    await replyPrivate(
+      interaction,
+      errorEmbed(`This application was already ${review.status}.`),
+    );
+    return null;
+  }
+  return review;
+}
+
+async function handleReviewAccept(interaction, parsed) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const review = await loadReviewContext(interaction, {
+    userId: parsed.userId,
+    messageId: interaction.message?.id,
+  });
+  if (!review) return;
+
+  const result = await applicationManager.decideReview({
+    guild: interaction.guild,
+    messageId: interaction.message.id,
+    decision: 'accepted',
+    reviewerId: interaction.user.id,
+  });
+  if (!result.ok) {
+    await replyEdit(interaction, errorEmbed(result.error));
+    return;
+  }
+  const lines = [`✅ Application accepted. Contact <@${review.userId}> with the next steps.`];
+  if (!result.edited) lines.push('⚠️ I could not update the application post.');
+  await replyEdit(interaction, successEmbed(lines.join('\n')));
+}
+
+async function handleReviewDenyButton(interaction, parsed) {
+  const review = await loadReviewContext(interaction, {
+    userId: parsed.userId,
+    messageId: interaction.message?.id,
+  });
+  if (!review) return;
+
+  await interaction.showModal(buildReviewModal(parsed.userId, interaction.message.id));
+}
+
+async function handleReviewDenySubmit(interaction, parsed) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const messageId = parsed.messageId || interaction.message?.id;
+  const review = await loadReviewContext(interaction, {
+    userId: parsed.userId,
+    messageId,
+  });
+  if (!review) return;
+
+  let reason = '';
+  try {
+    reason = interaction.fields.getTextInputValue('reason') || '';
+  } catch {
+    reason = '';
+  }
+
+  const result = await applicationManager.decideReview({
+    guild: interaction.guild,
+    messageId,
+    decision: 'denied',
+    reviewerId: interaction.user.id,
+    reason,
+  });
+  if (!result.ok) {
+    await replyEdit(interaction, errorEmbed(result.error));
+    return;
+  }
+
+  const lines = [`❌ Application denied${result.review.reason ? ' (reason included)' : ''}.`];
+  if (result.dmSent) {
+    lines.push(`<@${review.userId}> was notified by DM.`);
+  } else {
+    lines.push(
+      `⚠️ I could not DM <@${review.userId}> (they may have DMs closed): ${result.dmError || 'unknown error'}`,
+    );
+  }
+  if (!result.edited) lines.push('⚠️ I could not update the application post.');
+  await replyEdit(interaction, (result.dmSent ? successEmbed : warningEmbed)(lines.join('\n')));
+}
+
+// ---------------------------------------------------------------------------
 // Other commands
 // ---------------------------------------------------------------------------
 
@@ -1661,8 +1792,20 @@ async function start() {
     try {
       if (interaction.isChatInputCommand()) {
         await handleCommand(interaction);
-      } else if (interaction.isButton() && interaction.customId === PANEL_BUTTON_ID) {
-        await handleApplyButton(interaction);
+      } else if (interaction.isButton()) {
+        const parsed = parseReviewCustomId(interaction.customId);
+        if (interaction.customId === PANEL_BUTTON_ID) {
+          await handleApplyButton(interaction);
+        } else if (parsed?.action === 'accept') {
+          await handleReviewAccept(interaction, parsed);
+        } else if (parsed?.action === 'deny') {
+          await handleReviewDenyButton(interaction, parsed);
+        }
+      } else if (interaction.isModalSubmit()) {
+        const parsed = parseReviewCustomId(interaction.customId);
+        if (parsed?.action === 'deny_modal') {
+          await handleReviewDenySubmit(interaction, parsed);
+        }
       } else if (
         interaction.isStringSelectMenu() &&
         interaction.customId === HOURS_SELECT_ID &&

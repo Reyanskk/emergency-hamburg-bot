@@ -75,8 +75,9 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
 1. In the Discord Developer Portal → **Bot → Privileged Gateway Intents**, enable **Message Content Intent** and save. (Server Members Intent should already be on.)
 2. **Restart** the Wispbyte server from **Console** so it pulls the latest `main`, and check the log shows `Logged in as …`.
 3. In Discord, run **`/apply setup`** (you need **Manage Server** or be the server owner). The bot posts the **🚨 Staff Applications Are Open!** panel with a **🚀 Apply Now** button in `🎖️・become-staff`.
-4. Test: click **Apply Now** → a private `staff-app-…` channel opens under `🪖・Become-Staff!` → answer questions 1, 2, pick hours in question 3's dropdown, finish 4–10 → the application appears in `📋・staff-applications` and the private channel closes after a few seconds.
-5. Use **`/apply cancel`** in an open application to cancel it.
+4. Test: click **Apply Now** → a private `staff-app-…` channel opens under `🪖・Become-Staff!` → answer questions 1, 2, pick hours in question 3's dropdown, finish 4–10 → the application appears in `📋・staff-applications` with **✅ Accept** / **❌ Deny** buttons, and the private channel closes after a few seconds.
+5. As Ownership, click **✅ Accept** on a test application → the buttons disappear and the post gains a “✅ Accepted by …” Review field. Click **❌ Deny** on another test application → enter an optional reason in the pop-up → the post shows “❌ Denied by …” and the applicant receives a DM with the denial and reason.
+6. Use **`/apply cancel`** in an open application to cancel it.
 
 Notes:
 - Applicant channels are private to the applicant and the bot, even if other roles can view the `🪖・Become-Staff!` category.
@@ -111,7 +112,7 @@ The bot can also serve a small **password-protected website** that lets you send
 
 1. The console should show `Logged in as <bot name>` and `Registered 10 slash commands in guild <GUILD_ID>`.
    If the web panel is configured, it should also show `Web panel listening on http://localhost:<WEB_PORT>`.
-2. Run `/version` in the server — it should show **v1.3.1**.
+2. Run `/version` in the server — it should show **v1.4.0**.
 3. Run `/setup run` (Manage Server). It should report:
    - rank roles linked (nothing created for ranks/divisions),
    - the six infraction roles **Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3** linked/created in red (`#DC2626`).
@@ -131,6 +132,9 @@ The bot can also serve a small **password-protected website** that lets you send
 - **`Staff applications channel was not found`** — check that `📋・staff-applications` exists (or set `STAFF_APPLICATION_CHANNEL_ID`), and that the bot can see it.
 - **`I could not find #become-staff`** — check that `🎖️・become-staff` exists (or set `BECOME_STAFF_CHANNEL_ID`), and that the bot can send messages there.
 - **Apply button does nothing / bot does not read answers** — **Message Content Intent** is off in the Developer Portal, or the bot was not restarted after enabling it. Check the console for `Used disallowed intents`.
+- **`I could not DM <user>` after denying** — the applicant has DMs closed or shares no server with the bot. The denial is still recorded on the application post and saved; contact them manually.
+- **Accept/Deny says “Only Ownership…”** — the reviewer needs the server owner role, **Manage Server**, or an Ownership Team rank from the chain (run `/setup run` first so the bot knows those roles).
+- **Old applications have no Accept/Deny buttons** — buttons were added in v1.4.0; applications posted before the update are not tracked and must be handled manually.
 - **`GUILD_ID ... is not one of the bot’s servers`** — invite the bot to the server first (step 1), or fix `GUILD_ID`.
 - **Slash commands missing** — wait a few seconds and check the console for `Registered … slash commands`; guild commands register on startup.
 - **`I need Manage Roles`** — give the bot role **Manage Roles** (re-open the invite link to update permissions).

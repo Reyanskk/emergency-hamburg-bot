@@ -10,6 +10,9 @@ const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const {
   PANEL_BUTTON_ID,
   HOURS_SELECT_ID,
+  REVIEW_ACCEPT_PREFIX,
+  REVIEW_DENY_PREFIX,
+  REVIEW_DENY_MODAL_PREFIX,
   APPLICATION_QUESTIONS,
   HOURS_OPTIONS,
   cleanAnswer,
@@ -19,6 +22,11 @@ const {
   buildIntroMessage,
   buildQuestionMessage,
   buildApplicationEmbeds,
+  buildReviewComponents,
+  parseReviewCustomId,
+  buildReviewModal,
+  buildReviewedEmbeds,
+  buildDeniedDm,
   applicationPermissionOverwrites,
   createApplicationManager,
 } = require('../applications');
@@ -46,6 +54,8 @@ const REST_ANSWERS = [
 ];
 
 function makeFakeChannel(guild, { id, name, type = ChannelType.GuildText, parentId = null }) {
+  const store = new Map();
+  let seq = 0;
   const channel = {
     id,
     name,
@@ -53,13 +63,36 @@ function makeFakeChannel(guild, { id, name, type = ChannelType.GuildText, parent
     parentId,
     guild,
     sent: [],
+    messageStore: store,
     deleted: false,
     deleteReason: null,
     async send(payload) {
       if (typeof channel.sendImpl === 'function') return channel.sendImpl(payload);
-      const message = { id: `msg-${channel.sent.length + 1}` };
       channel.sent.push(payload);
+      seq += 1;
+      const message = {
+        id: `${id}-msg-${seq}`,
+        channelId: id,
+        payload,
+        embeds: payload?.embeds || [],
+        components: payload?.components || [],
+        edits: [],
+        async edit(next) {
+          message.edits.push(next);
+          if (next.embeds) message.embeds = next.embeds;
+          if ('components' in next) message.components = next.components || [];
+          return message;
+        },
+      };
+      store.set(message.id, message);
       return message;
+    },
+    messages: {
+      async fetch(messageId) {
+        const message = store.get(String(messageId));
+        if (!message) throw new Error('Unknown Message');
+        return message;
+      },
     },
     async delete(reason) {
       channel.deleted = true;
@@ -110,12 +143,31 @@ function makeHarness(overrides = {}) {
 
   for (const channel of [category, log, panel]) cache.set(channel.id, channel);
 
+  const dmUsers = new Map();
   const client = {
     user: { id: '999', tag: 'TestBot#0001' },
     guilds: { cache: new Map([[guild.id, guild]]) },
     channels: {
       cache,
       fetch: async (id) => cache.get(id) || null,
+    },
+    dmFail: false,
+    users: {
+      async fetch(userId) {
+        const key = String(userId);
+        if (!dmUsers.has(key)) {
+          dmUsers.set(key, {
+            id: key,
+            dms: [],
+            async send(payload) {
+              if (client.dmFail) throw new Error('Cannot send messages to this user');
+              this.dms.push(payload);
+              return { id: `dm-${this.dms.length}` };
+            },
+          });
+        }
+        return dmUsers.get(key);
+      },
     },
   };
 
@@ -134,7 +186,18 @@ function makeHarness(overrides = {}) {
     ...overrides,
   });
 
-  return { manager, guild, client, clock, category, log, panel, makeChannel };
+  return { manager, guild, client, clock, category, log, panel, makeChannel, dmUsers };
+}
+
+async function submitFullApplication(harness, applicant = APPLICANT) {
+  const { manager, guild, log } = harness;
+  const { channel } = await manager.startApplication(guild, applicant);
+  await answerUntilSelect(manager, channel, applicant.id);
+  await finishRemaining(manager, channel, applicant.id);
+  const message = [...log.messageStore.values()].find((m) =>
+    m.embeds?.some((embed) => String(embed.title || '').startsWith('📋 Staff Application —')),
+  );
+  return { channel, message };
 }
 
 async function sendAnswer(manager, channel, userId, content) {
@@ -636,4 +699,244 @@ test('handleChannelDelete removes the abandoned application', async () => {
   assert.equal(manager.handleChannelDelete(channel.id), true);
   assert.equal(manager.getOpenForUser('111', '42'), null);
   assert.equal(manager.handleChannelDelete(channel.id), false);
+});
+
+// ---------------------------------------------------------------------------
+// Ownership review: Accept / Deny
+// ---------------------------------------------------------------------------
+
+test('review buttons, custom ids and deny modal round-trip', () => {
+  const components = buildReviewComponents('42');
+  assert.equal(components.length, 1);
+  const [accept, deny] = components[0].components;
+  assert.equal(accept.label, 'Accept');
+  assert.equal(accept.style, 3);
+  assert.equal(accept.custom_id, `${REVIEW_ACCEPT_PREFIX}42`);
+  assert.equal(deny.label, 'Deny');
+  assert.equal(deny.style, 4);
+  assert.equal(deny.custom_id, `${REVIEW_DENY_PREFIX}42`);
+
+  assert.deepEqual(parseReviewCustomId(accept.custom_id), { action: 'accept', userId: '42' });
+  assert.deepEqual(parseReviewCustomId(deny.custom_id), { action: 'deny', userId: '42' });
+
+  const modal = buildReviewModal('42', '777');
+  assert.equal(modal.custom_id, `${REVIEW_DENY_MODAL_PREFIX}42:777`);
+  assert.equal(modal.components[0].components[0].type, 4);
+  assert.equal(modal.components[0].components[0].required, false);
+  assert.deepEqual(parseReviewCustomId(modal.custom_id), {
+    action: 'deny_modal',
+    userId: '42',
+    messageId: '777',
+  });
+
+  assert.equal(parseReviewCustomId(PANEL_BUTTON_ID), null);
+  assert.equal(parseReviewCustomId(HOURS_SELECT_ID), null);
+  assert.equal(parseReviewCustomId('apply:review:accept:not-a-snowflake'), null);
+  assert.equal(parseReviewCustomId('apply:review:deny-modal:42'), null);
+  assert.equal(parseReviewCustomId(''), null);
+});
+
+test('submitApplication adds Accept/Deny buttons and tracks a pending review', async () => {
+  const harness = makeHarness();
+  const { manager } = harness;
+  const { message } = await submitFullApplication(harness);
+
+  assert.ok(message);
+  assert.deepEqual(message.components, buildReviewComponents('42'));
+  const review = manager.getReview(message.id);
+  assert.ok(review);
+  assert.equal(review.status, 'pending');
+  assert.equal(review.userId, '42');
+  assert.equal(review.channelId, '500');
+  assert.equal(review.guildId, '111');
+  assert.equal(review.userTag, 'lostinher#0001');
+});
+
+test('accept updates the application post, removes buttons and does not DM', async () => {
+  const harness = makeHarness();
+  const { manager, guild, dmUsers } = harness;
+  const { message } = await submitFullApplication(harness);
+
+  const result = await manager.decideReview({
+    guild,
+    messageId: message.id,
+    decision: 'accepted',
+    reviewerId: '900',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.edited, true);
+  assert.equal(result.dmSent, null);
+  assert.equal(result.review.status, 'accepted');
+  assert.equal(result.review.decidedBy, '900');
+  assert.equal(result.review.decidedAt, harness.clock.now);
+
+  assert.equal(message.edits.length, 1);
+  const edit = message.edits[0];
+  assert.deepEqual(edit.components, []);
+  assert.deepEqual(edit.allowedMentions, { parse: [] });
+  const text = JSON.stringify(edit.embeds);
+  assert.match(text, /Accepted/);
+  assert.match(text, /<@900>/);
+  assert.equal(edit.embeds[edit.embeds.length - 1].fields.slice(-1)[0].name, 'Review');
+  assert.equal(dmUsers.has('42'), false);
+
+  const again = await manager.decideReview({
+    guild,
+    messageId: message.id,
+    decision: 'denied',
+    reviewerId: '901',
+  });
+  assert.equal(again.ok, false);
+  assert.match(again.error, /already accepted by <@900>/);
+});
+
+test('deny updates the post and DMs the applicant with the optional reason', async () => {
+  const harness = makeHarness();
+  const { manager, guild, dmUsers } = harness;
+  const { message } = await submitFullApplication(harness);
+
+  const result = await manager.decideReview({
+    guild,
+    messageId: message.id,
+    decision: 'denied',
+    reviewerId: '900',
+    reason: 'Not enough detail in your answers',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.edited, true);
+  assert.equal(result.dmSent, true);
+  assert.equal(result.review.status, 'denied');
+  assert.equal(result.review.reason, 'Not enough detail in your answers');
+  assert.deepEqual(message.components, []);
+
+  const text = JSON.stringify(message.edits[0].embeds);
+  assert.match(text, /Denied/);
+  assert.match(text, /<@900>/);
+  assert.match(text, /Not enough detail in your answers/);
+
+  assert.equal(dmUsers.has('42'), true);
+  const dms = dmUsers.get('42').dms;
+  assert.equal(dms.length, 1);
+  const dmText = dms[0].embeds[0].description;
+  assert.equal(dms[0].embeds[0].title, '📋 Staff Application Update');
+  assert.match(dmText, /was \*\*denied\*\*/);
+  assert.match(dmText, /Test Guild/);
+  assert.match(dmText, /Not enough detail in your answers/);
+  assert.deepEqual(dms[0].allowedMentions, { parse: [] });
+
+  const again = await manager.decideReview({
+    guild,
+    messageId: message.id,
+    decision: 'accepted',
+    reviewerId: '901',
+  });
+  assert.equal(again.ok, false);
+  assert.match(again.error, /already denied by <@900>/);
+  assert.equal(dmUsers.get('42').dms.length, 1);
+});
+
+test('deny still records the decision when the applicant has DMs closed', async () => {
+  const harness = makeHarness();
+  const { manager, guild, client } = harness;
+  const { message } = await submitFullApplication(harness);
+  client.dmFail = true;
+
+  const result = await manager.decideReview({
+    guild,
+    messageId: message.id,
+    decision: 'denied',
+    reviewerId: '900',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.dmSent, false);
+  assert.match(result.dmError, /Cannot send messages/);
+  assert.equal(result.review.status, 'denied');
+  assert.deepEqual(message.components, []);
+  assert.match(JSON.stringify(message.edits[0].embeds), /Denied/);
+});
+
+test('decideReview rejects untracked applications and unknown decisions', async () => {
+  const { manager, guild } = makeHarness();
+  const missing = await manager.decideReview({
+    guild,
+    messageId: '123456',
+    decision: 'accepted',
+    reviewerId: '900',
+  });
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /not tracked anymore/);
+
+  const bad = await manager.decideReview({
+    guild,
+    messageId: '123456',
+    decision: 'maybe',
+    reviewerId: '900',
+  });
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /Unknown review decision/);
+});
+
+test('buildReviewedEmbeds appends to a free field slot and never mutates the input', () => {
+  const base = buildApplicationEmbeds(
+    {
+      userId: '42',
+      userTag: 'lostinher#0001',
+      answers: [TEXT_ANSWERS[0], TEXT_ANSWERS[1], SELECT_ANSWER, ...REST_ANSWERS],
+    },
+    new Date('2027-01-01T00:00:00Z'),
+  );
+  const before = JSON.stringify(base);
+  const reviewed = buildReviewedEmbeds(base, {
+    status: 'denied',
+    decidedBy: '900',
+    decidedAt: Date.parse('2027-01-01T01:00:00Z'),
+    reason: 'x'.repeat(1200),
+  });
+  assert.equal(JSON.stringify(base), before);
+  const field = reviewed[0].fields.slice(-1)[0];
+  assert.equal(field.name, 'Review');
+  assert.equal(field.value.length <= 1024, true);
+  assert.match(field.value, /Denied/);
+
+  const full = Array.from({ length: 25 }, (_, i) => ({ name: `f${i}`, value: 'v' }));
+  const fallback = buildReviewedEmbeds([{ title: 'Full', fields: full }], {
+    status: 'accepted',
+    decidedBy: '900',
+    decidedAt: 1,
+  });
+  assert.equal(fallback[0].fields.length, 25);
+  assert.match(fallback[0].footer.text, /Accepted/);
+
+  const empty = buildReviewedEmbeds([], {
+    status: 'accepted',
+    decidedBy: '900',
+    decidedAt: 1,
+  });
+  assert.equal(empty[0].fields[0].name, 'Review');
+});
+
+test('buildDeniedDm includes the reason only when provided', () => {
+  const withReason = buildDeniedDm({ guildName: 'TRP', reason: 'Spam answers' });
+  assert.match(withReason.embeds[0].description, /\*\*TRP\*\* was \*\*denied\*\*/);
+  assert.match(withReason.embeds[0].description, /\*\*Reason:\*\* Spam answers/);
+  const noReason = buildDeniedDm({ guildName: 'TRP', reason: '   ' });
+  assert.equal(/\*\*Reason:\*\*/.test(noReason.embeds[0].description), false);
+  assert.deepEqual(noReason.allowedMentions, { parse: [] });
+});
+
+test('pending review state persists across manager restarts', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eh-reviews-'));
+  try {
+    const first = makeHarness({ dataDir });
+    const { message } = await submitFullApplication(first);
+    assert.ok(message);
+
+    const second = makeHarness({ dataDir });
+    const review = second.manager.getReview(message.id);
+    assert.ok(review);
+    assert.equal(review.status, 'pending');
+    assert.equal(review.userId, '42');
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
 });

@@ -8,6 +8,10 @@ const { findLogChannel } = require('./channels');
 
 const PANEL_BUTTON_ID = 'apply:start';
 const HOURS_SELECT_ID = 'apply:hours';
+const REVIEW_ACCEPT_PREFIX = 'apply:review:accept:';
+const REVIEW_DENY_PREFIX = 'apply:review:deny:';
+const REVIEW_DENY_MODAL_PREFIX = 'apply:review:deny-modal:';
+const REVIEW_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_ANSWER_LENGTH = 1000;
 const PANEL_COLOR = 0x2563eb;
 
@@ -278,6 +282,134 @@ function buildApplicationEmbeds(application, submittedAt = new Date()) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Ownership review (Accept / Deny buttons on the final application post)
+// ---------------------------------------------------------------------------
+
+function buildReviewComponents(userId) {
+  const id = String(userId);
+  return [
+    {
+      type: 1,
+      components: [
+        {
+          type: 2,
+          style: 3,
+          label: 'Accept',
+          emoji: { name: '✅' },
+          custom_id: `${REVIEW_ACCEPT_PREFIX}${id}`,
+        },
+        {
+          type: 2,
+          style: 4,
+          label: 'Deny',
+          emoji: { name: '❌' },
+          custom_id: `${REVIEW_DENY_PREFIX}${id}`,
+        },
+      ],
+    },
+  ];
+}
+
+function parseReviewCustomId(customId) {
+  const value = String(customId || '');
+  if (value.startsWith(REVIEW_DENY_MODAL_PREFIX)) {
+    const [userId, messageId] = value.slice(REVIEW_DENY_MODAL_PREFIX.length).split(':');
+    if (/^\d+$/.test(userId || '') && /^\d+$/.test(messageId || '')) {
+      return { action: 'deny_modal', userId, messageId };
+    }
+    return null;
+  }
+  const match = (prefix, action) => {
+    if (!value.startsWith(prefix)) return null;
+    const userId = value.slice(prefix.length);
+    if (!/^\d+$/.test(userId)) return null;
+    return { action, userId };
+  };
+  return match(REVIEW_ACCEPT_PREFIX, 'accept') || match(REVIEW_DENY_PREFIX, 'deny');
+}
+
+function buildReviewModal(userId, messageId) {
+  return {
+    custom_id: `${REVIEW_DENY_MODAL_PREFIX}${String(userId)}:${String(messageId)}`,
+    title: 'Deny Staff Application',
+    components: [
+      {
+        type: 1,
+        components: [
+          {
+            type: 4,
+            custom_id: 'reason',
+            label: 'Reason (optional)',
+            style: 2,
+            required: false,
+            max_length: 500,
+            placeholder: 'Included in the DM sent to the applicant',
+          },
+        ],
+      },
+    ],
+  };
+}
+
+// Copies the application embeds and appends the Ownership decision to the last
+// embed that still has a free field slot.
+function buildReviewedEmbeds(embeds, review) {
+  const list = (Array.isArray(embeds) ? embeds : []).map((embed) => {
+    if (embed && typeof embed.toJSON === 'function') return embed.toJSON();
+    return JSON.parse(JSON.stringify(embed ?? {}));
+  });
+  const time = Math.floor((review.decidedAt || Date.now()) / 1000);
+  const statusLine =
+    review.status === 'accepted'
+      ? `✅ **Accepted** by <@${review.decidedBy}> • <t:${time}:f>`
+      : `❌ **Denied** by <@${review.decidedBy}> • <t:${time}:f>`;
+  const reason = String(review.reason || '').trim();
+  const field = {
+    name: 'Review',
+    value: truncateText(reason ? `${statusLine}\n**Reason:** ${reason}` : statusLine, 1024),
+    inline: false,
+  };
+
+  if (!list.length) {
+    return [
+      {
+        color: review.status === 'accepted' ? 0x16a34a : 0xdc2626,
+        title: 'Staff Application Review',
+        fields: [field],
+      },
+    ];
+  }
+
+  const target =
+    [...list].reverse().find((embed) => (Array.isArray(embed.fields) ? embed.fields.length : 0) < 25) ||
+    list[0];
+  if ((Array.isArray(target.fields) ? target.fields.length : 0) < 25) {
+    target.fields = [...(target.fields || []), field];
+  } else {
+    target.footer = { text: truncateText(`${target.footer?.text ? `${target.footer.text} • ` : ''}Review: ${statusLine.replace(/<t:\d+:f>/g, 'at review time')}`, 2048) };
+  }
+  return list;
+}
+
+function buildDeniedDm({ guildName = 'the server', reason = '' } = {}) {
+  const trimmed = String(reason || '').trim();
+  return {
+    embeds: [
+      {
+        color: 0xdc2626,
+        title: '📋 Staff Application Update',
+        description: [
+          `Your staff application for **${guildName}** was **denied**.`,
+          trimmed ? `\n**Reason:** ${trimmed}` : '',
+          '\nThank you for applying. You can apply again after the cooldown or when applications reopen.',
+        ].join('\n'),
+      },
+    ],
+    allowedMentions: { parse: [] },
+  };
+}
+
 function overwriteAllows(overwrite, flag) {
   const allow = overwrite?.allow;
   if (!allow) return false;
@@ -366,9 +498,30 @@ class ApplicationManager {
   }
 
   load() {
-    const state = { open: {}, cooldowns: {} };
+    const state = { open: {}, cooldowns: {}, reviews: {} };
     const raw = this.filePath ? readJson(this.filePath, null) : null;
     if (!isRecord(raw)) return state;
+
+    if (isRecord(raw.reviews)) {
+      for (const [messageId, entry] of Object.entries(raw.reviews)) {
+        if (!isRecord(entry) || !entry.userId || !entry.channelId || !entry.guildId) continue;
+        const status = ['pending', 'accepted', 'denied'].includes(entry.status)
+          ? entry.status
+          : 'pending';
+        state.reviews[String(messageId)] = {
+          messageId: String(entry.messageId || messageId),
+          channelId: String(entry.channelId),
+          guildId: String(entry.guildId),
+          userId: String(entry.userId),
+          userTag: String(entry.userTag || ''),
+          status,
+          submittedAt: String(entry.submittedAt || new Date(this.now()).toISOString()),
+          decidedBy: entry.decidedBy ? String(entry.decidedBy) : '',
+          decidedAt: Number.isFinite(entry.decidedAt) ? entry.decidedAt : 0,
+          reason: String(entry.reason || ''),
+        };
+      }
+    }
 
     if (isRecord(raw.open)) {
       for (const [channelId, entry] of Object.entries(raw.open)) {
@@ -405,7 +558,17 @@ class ApplicationManager {
     for (const [key, until] of Object.entries(this.state.cooldowns)) {
       if (until <= nowMs) delete this.state.cooldowns[key];
     }
+    for (const [messageId, review] of Object.entries(this.state.reviews || {})) {
+      if (review.status === 'pending') continue;
+      if (review.decidedAt && nowMs - review.decidedAt > REVIEW_RETENTION_MS) {
+        delete this.state.reviews[messageId];
+      }
+    }
     writeJson(this.filePath, this.state);
+  }
+
+  getReview(messageId) {
+    return this.state.reviews?.[String(messageId)] || null;
   }
 
   getOpenForUser(guildId, userId) {
@@ -689,10 +852,26 @@ class ApplicationManager {
 
     const submittedAt = new Date(this.now());
     try {
-      await logChannel.send({
+      const postedMessage = await logChannel.send({
         embeds: buildApplicationEmbeds(entry, submittedAt),
+        components: buildReviewComponents(entry.userId),
         allowedMentions: { parse: [] },
       });
+      if (postedMessage?.id) {
+        const messageId = String(postedMessage.id);
+        this.state.reviews[messageId] = {
+          messageId,
+          channelId: String(logChannel.id || postedMessage.channelId || ''),
+          guildId: String(entry.guildId),
+          userId: String(entry.userId),
+          userTag: entry.userTag || '',
+          status: 'pending',
+          submittedAt: submittedAt.toISOString(),
+          decidedBy: '',
+          decidedAt: 0,
+          reason: '',
+        };
+      }
     } catch (error) {
       if (!this.quiet) console.warn('Could not submit staff application:', error.message);
       entry.status = 'post_failed';
@@ -737,6 +916,73 @@ class ApplicationManager {
       await this.closeChannel(channel, entry, this.deleteDelayMs);
     }
     return true;
+  }
+
+  async decideReview({ guild, messageId, decision, reviewerId, reason = '' } = {}) {
+    if (!guild) return { ok: false, error: 'This only works inside the server.' };
+    if (!['accepted', 'denied'].includes(decision)) {
+      return { ok: false, error: 'Unknown review decision.' };
+    }
+    const id = String(messageId || '');
+    const review = this.state.reviews?.[id];
+    if (!review) {
+      return {
+        ok: false,
+        error: 'This application is not tracked anymore. It may have been posted before the review buttons existed.',
+      };
+    }
+    if (review.status !== 'pending') {
+      return {
+        ok: false,
+        error: `This application was already ${review.status}${
+          review.decidedBy ? ` by <@${review.decidedBy}>` : ''
+        }.`,
+      };
+    }
+
+    review.status = decision;
+    review.decidedBy = String(reviewerId || '');
+    review.decidedAt = this.now();
+    review.reason = decision === 'denied' ? String(reason || '').trim().slice(0, 500) : '';
+    this.save();
+
+    let edited = false;
+    const logChannel =
+      findLogChannel(guild, this.logChannel) || (await this.resolveChannel(review.channelId));
+    if (logChannel?.messages?.fetch) {
+      try {
+        const message = await logChannel.messages.fetch(id);
+        await message.edit({
+          embeds: buildReviewedEmbeds(message.embeds, review),
+          components: [],
+          allowedMentions: { parse: [] },
+        });
+        edited = true;
+      } catch (error) {
+        if (!this.quiet) {
+          console.warn('Could not update reviewed staff application:', error.message);
+        }
+      }
+    }
+
+    let dmSent = null;
+    let dmError = '';
+    if (decision === 'denied') {
+      try {
+        const user = await this.client.users.fetch(review.userId);
+        if (!user || typeof user.send !== 'function') throw new Error('Applicant not found');
+        await user.send(
+          buildDeniedDm({ guildName: guild.name || 'the server', reason: review.reason }),
+        );
+        dmSent = true;
+      } catch (error) {
+        dmSent = false;
+        dmError = truncateText(error?.message || error || 'unknown error', 200);
+        if (!this.quiet) console.warn('Could not DM denied applicant:', dmError);
+      }
+    }
+
+    return { ok: true, review: { ...review }, edited, dmSent, dmError };
   }
 
   async closeChannel(channel, entry, delayMs) {
@@ -833,6 +1079,9 @@ function createApplicationManager(options) {
 module.exports = {
   PANEL_BUTTON_ID,
   HOURS_SELECT_ID,
+  REVIEW_ACCEPT_PREFIX,
+  REVIEW_DENY_PREFIX,
+  REVIEW_DENY_MODAL_PREFIX,
   MAX_ANSWER_LENGTH,
   HOURS_OPTIONS,
   APPLICATION_QUESTIONS,
@@ -845,6 +1094,11 @@ module.exports = {
   buildIntroMessage,
   buildQuestionMessage,
   buildApplicationEmbeds,
+  buildReviewComponents,
+  parseReviewCustomId,
+  buildReviewModal,
+  buildReviewedEmbeds,
+  buildDeniedDm,
   applicationPermissionOverwrites,
   ApplicationManager,
   createApplicationManager,

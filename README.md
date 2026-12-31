@@ -92,6 +92,11 @@ Every member keeps exactly **one** rank role and the matching team/division role
    | 10 | How would you describe your leadership skills? |
 
 4. When question 10 is answered, the bot posts the full application (applicant mention, tag, user ID, timestamp, all 10 answers) in **`#staff-applications`** (`📋・staff-applications`) for Ownership, confirms in the private channel, and deletes the channel a few seconds later.
+5. Each application post has **✅ Accept** and **❌ Deny** buttons for Ownership:
+   - Only the server owner, members with **Manage Server**, or members holding an **Ownership Team** rank can use them.
+   - **Accept** removes the buttons and adds a `Review` field (“✅ Accepted by @reviewer”) to the post. No DM is sent on accept.
+   - **Deny** opens a pop-up asking for an optional reason (up to 500 characters), then removes the buttons, adds “❌ Denied by @reviewer — Reason” to the post, and **DMs the applicant** with the denial and reason. If the applicant has DMs closed, the denial is still recorded and the reviewer is told the DM failed.
+   - A decision is final and saved in `data/applications.json`; a second click says it was already accepted/denied.
 
 Rules:
 
@@ -100,6 +105,7 @@ Rules:
 - **24-hour cooldown** after submitting (change with `STAFF_APPLICATION_COOLDOWN_HOURS`).
 - **30 minutes of inactivity** expires an abandoned application and closes its channel (change with `STAFF_APPLICATION_TIMEOUT_MINUTES`). Expired/cancelled applications do **not** count as submitted and do not trigger the cooldown.
 - **`/apply cancel`** cancels your own open application and deletes its channel.
+- Review decisions are stored for 30 days in `data/applications.json` (pending applications are kept until reviewed).
 - If the staff-applications channel is missing or posting fails, the answers stay saved and the applicant is told to send any message in the channel to retry.
 - The bot needs **Manage Channels** to create/delete applicant channels and **View Channel / Send Messages / Embed Links** in `#staff-applications`. `#become-staff` must allow the bot to send messages; `@everyone` does not need Send Messages there (the panel is bot-posted).
 
