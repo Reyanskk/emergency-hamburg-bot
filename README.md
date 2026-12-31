@@ -111,7 +111,36 @@ Rules:
 
 **Required intent:** the bot reads answer messages, so **Message Content Intent** must be enabled in the Discord Developer Portal (Bot → Privileged Gateway Intents). Without it the bot fails to start with a message telling you to enable it.
 
-**Channels:** `#become-staff` (panel), `#staff-applications` (final posts), and the parent category for applicant channels (default: the category of `#become-staff`). Override with `BECOME_STAFF_CHANNEL_ID`, `STAFF_APPLICATION_CHANNEL_ID` and `STAFF_APPLICATION_CATEGORY_ID`. Open applications and cooldowns are saved in `data/applications.json`.
+**Channels:** `#become-staff` (panel), `#staff-applications` (final posts), and the parent category for applicant channels (default: the category of `#become-staff`). Override with `BECOME_STAFF_CHANNEL_ID`, `STAFF_APPLICATION_CHANNEL_ID` and `STAFF_APPLICATION_CATEGORY_ID`. Open applications and cooldowns are saved in `data/applications.json`, prefixes in `data/names.json`.
+
+---
+
+## Rank prefixes (`PREFIX | Name`)
+
+Every rank in the hierarchy gets a short nickname prefix:
+
+| Rank role | Prefix | Rank role | Prefix |
+| --- | --- | --- | --- |
+| `Founder👑` | `FND` | `Manager` | `MGR` |
+| `♛Co-Founder` | `CFD` | `Assistant Manager` | `AM` |
+| `♛Owner` | `OWN` | `Supervisor` | `SV` |
+| `♛Co - Owner` | `CO` | `Assistant Supervisor` | `ASV` |
+| `♛Owner’s Assistant` | `OA` | `Head Administrator` | `HADM` |
+| `Executive Director` | `ED` | `Lead Administrator` | `LADM` |
+| `Director` | `DIR` | `Administrator` | `ADM` |
+| `Deputy Director` | `DDIR` | `Junior Administrator` | `JADM` |
+| `Chief Operating Officer` | `COO` | `Head Moderator` | `HMOD` |
+| `Operations Manager` | `OM` | `Lead Moderator` | `LMOD` |
+| `Community Manager` | `CM` | `Senior Moderator` | `SMOD` |
+| `General Manager` | `GM` | `Junior Moderator` | `JMOD` |
+| | | `Trial Moderator` | `TMOD` |
+
+- Nicknames become `PREFIX | BaseName` (e.g. `HADM | John`, `SV | Alice`). The prefix comes from the member's **highest** rank role; division roles, `Staff Team🛡️` and infractions add no prefix.
+- No rank → any prefix is removed and the member's base name is restored. Founders/Co-Founders are recognized for prefixes even though they are not part of the `/promote` chain.
+- Base names are stored in `data/names.json`, so promoting/demoting never stacks prefixes. If a member renames themselves, the new name becomes the base; if they use an existing `PREFIX | Name`, the part after `|` is used.
+- Updated automatically on **Accept**, every **`/promote`** / **`/demote`**, manual rank-role changes and self renames. **`/syncprefix`** backfills everyone (or one member with the optional `user` option).
+- Skips bots, the server owner, and members whose top role is at/above the bot's role; those are listed in the `/syncprefix` summary. Discord nicknames max out at 32 characters, so long base names are truncated. Needs **Manage Nicknames** (already covered by Administrator).
+- Turn automatic updates off with `RANK_PREFIX_ENABLED=false`; `/syncprefix` still works manually.
 
 ---
 
@@ -157,6 +186,7 @@ An **optional** mini website served by the same bot process. Open it in a browse
 | `/setup sync` | Give all existing rank holders their matching division role (does not change rank roles) | **Manage Server** or server owner |
 | `/apply setup` | Post the **Apply Now** staff application panel in `#become-staff` | **Manage Server** or server owner |
 | `/apply cancel` | Cancel your own open staff application | Everyone |
+| `/syncprefix [user]` | Update `PREFIX | Name` nicknames for all ranked members (or one member) | **Manage Server** or server owner |
 | `/help`, `/ping`, `/version` | Help, latency, version/uptime | Everyone |
 
 ### Access rules for `/promote`, `/demote`, `/infract`
@@ -227,7 +257,8 @@ If a rank or division role is missing, `/setup run` lists it. Create it in **Ser
 | `STAFF_APPLICATION_COOLDOWN_BYPASS` | optional | Comma-separated usernames, display names or user IDs exempt from the cooldown. `quinn.js` and `lostinher` are always exempt |
 | `STAFF_TEAM_ROLE_ID` / `STAFF_TEAM_ROLE_NAME` | optional | Staff role given on acceptance; default name `Staff Team🛡️` (emoji/punctuation ignored when matching, so `Staff Team` also matches). Trial Moderator and Moderation Division come from the rank chain |
 | `STAFF_APPLICATION_TIMEOUT_MINUTES` | optional | Inactivity minutes before an abandoned application expires; default `30` |
-| `DATA_DIR` | optional | Folder for `data/roles.json` and `data/applications.json`; defaults to `./data` |
+| `RANK_PREFIX_ENABLED` | optional | Set `false` to stop automatic nickname updates on accept/promote/demote/role changes (default `true`); `/syncprefix` still works |
+| `DATA_DIR` | optional | Folder for `data/roles.json`, `data/applications.json` and `data/names.json`; defaults to `./data` |
 | `WEB_PORT` | optional | Port for the web panel (e.g. the port from Wispbyte's server Address). Falls back to `PORT` / `SERVER_PORT`. Panel starts only if a port **and** password are set |
 | `WEB_PASSWORD` | optional | Password to log in to the web panel. Required for the panel to start |
 | `WEB_HOST` | optional | Bind address for the web panel; default `0.0.0.0` |
@@ -261,11 +292,13 @@ npm test
 | `channels.js` | Channel lookup by ID or name (`#promotions`, `#infractions`, `#become-staff`, `#staff-applications`) |
 | `interactions.js` | Interaction reply helpers: wrap bare embeds into `embeds: [...]` so deferred replies never stay on “thinking…” |
 | `applications.js` | Staff application questions, panel, validation, channel permissions and `ApplicationManager` |
+| `prefixes.js` | Rank prefix table (`FND`, `HADM`, `SV`, `ASV`, …), nickname building/parsing and `PrefixManager` (`data/names.json`) |
 | `web.js` | Web panel HTTP server, login sessions, rate limits, channel listing and message sending |
 | `public/` | Web panel front end (`index.html`, `app.js`, `styles.css`, `favicon.svg`) |
-| `store.js` | JSON persistence for `data/roles.json` and `data/applications.json` |
+| `store.js` | JSON persistence for `data/roles.json`, `data/applications.json` and `data/names.json` |
 | `tests/ranks.test.js`, `tests/channels.test.js` | Rank/division/infraction and log-channel unit tests (`node --test`) |
 | `tests/applications.test.js` | Staff application flow, validation, embed and permission tests (`node --test`) |
+| `tests/prefixes.test.js` | Rank prefix mapping, nickname parsing/building and sync tests (`node --test`) |
 | `tests/interactions.test.js` | Interaction reply payload tests (`node --test`) |
 | `tests/web.test.js` | Web panel helper and HTTP integration tests (`node --test`) |
 | `DEPLOY-WISPBYTE.md` | Hosting on the free Wispbyte server |

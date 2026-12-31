@@ -202,6 +202,12 @@ const config = {
   // use /promote and /demote. Comma-separated role names in MANAGER_ROLE_NAMES.
   managerRoleNames: envList('MANAGER_ROLE_NAMES'),
 
+  // Automatic "PREFIX | Name" nicknames for rank holders (accept/promote/
+  // demote/manual role changes). /syncprefix still works when disabled.
+  prefixes: {
+    enabled: envBool('RANK_PREFIX_ENABLED', true),
+  },
+
   web,
 };
 

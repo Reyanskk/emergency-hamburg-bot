@@ -25,12 +25,14 @@ const {
   parseReviewCustomId,
   createApplicationManager,
 } = require('./applications');
+const { createPrefixManager, RANK_PREFIXES } = require('./prefixes');
 const { startWebServer } = require('./web');
 const { version: BOT_VERSION } = require('./package.json');
 
 let client = null;
 let webServer = null;
 let applicationManager = null;
+let prefixManager = null;
 let applicationSweepTimer = null;
 
 async function startWebPanel(readyClient) {
@@ -205,6 +207,7 @@ function buildHelpEmbed() {
           '`/setup run` — link existing rank/division roles and create any missing infraction roles in red *(Manage Server + Manage Roles)*',
           '`/setup status` — check every role is linked',
           '`/setup sync` — give all current rank holders their division role',
+          '`/syncprefix [user]` — update `PREFIX | Name` nicknames for ranked members *(Manage Server)*',
           '`/ping` · `/version`',
         ].join('\n'),
       },
@@ -235,6 +238,13 @@ function buildHelpEmbed() {
           '`/apply cancel` — cancel your open staff application',
           'Click **Apply Now** to answer 10 questions in a private channel. Completed applications are posted to the staff applications channel.',
           'Ownership reviews each post with ✅ **Accept** / ❌ **Deny**. Accept gives **Staff Team🛡️**, **Trial Moderator 🛡️** and **Moderation Division**; Deny asks for an optional reason and DMs the applicant.',
+        ].join('\n'),
+      },
+      {
+        name: 'Rank prefixes',
+        value: [
+          'Rank holders get a nickname like `TMOD | Name`, `ADM | Name`, `SV | Name`, `ASV | Name`, `FND | Name`, `CFD | Name`.',
+          'Updated automatically on Accept, `/promote`, `/demote` and manual rank-role changes. `/syncprefix` backfills everyone (or one member).',
         ].join('\n'),
       },
     ],
@@ -452,6 +462,13 @@ const commands = [
     )
     .addSubcommand((sub) =>
       sub.setName('cancel').setDescription('Cancel your open staff application'),
+    ),
+
+  new SlashCommandBuilder()
+    .setName('syncprefix')
+    .setDescription('Update PREFIX | Name nicknames for ranked members')
+    .addUserOption((option) =>
+      option.setName('user').setDescription('Only sync this member (default: everyone)'),
     ),
 ].map((command) => command.toJSON());
 
@@ -981,6 +998,137 @@ async function handleSetupCommand(interaction) {
 }
 
 // ---------------------------------------------------------------------------
+// /syncprefix
+// ---------------------------------------------------------------------------
+
+async function handleSyncPrefix(interaction) {
+  const guild = interaction.guild;
+  if (!guild) {
+    await replyPrivate(interaction, errorEmbed('This command only works inside a server.'));
+    return;
+  }
+  const actor = await getMember(guild, interaction.user.id);
+  if (!canUseSetup(actor, guild)) {
+    await replyPrivate(
+      interaction,
+      errorEmbed('You need **Manage Server** (or be the server owner) to use `/syncprefix`.'),
+    );
+    return;
+  }
+  if (!prefixManager) {
+    await replyPrivate(interaction, errorEmbed('The prefix manager is not ready yet. Try again in a moment.'));
+    return;
+  }
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const me = guild.members.me;
+  if (!me || !me.permissions.has(PermissionFlagsBits.ManageNicknames)) {
+    await replyEdit(
+      interaction,
+      errorEmbed(
+        'I need **Manage Nicknames** to update rank prefixes. Grant it to my role (or re-invite me with the link in README.md), then try again.',
+      ),
+    );
+    return;
+  }
+
+  const targetUser = interaction.options.getUser('user');
+  if (targetUser) {
+    const result = await prefixManager.syncUser(guild, targetUser.id, {
+      reason: `Rank prefix sync by ${memberTag(interaction.user)}`,
+    });
+    if (result.status === 'updated') {
+      await replyEdit(
+        interaction,
+        successEmbed(
+          `Updated ${targetUser}’s nickname to **${result.to}**${result.prefix ? ` (prefix \`${result.prefix}\`)` : ' (no rank prefix)'}.`,
+        ),
+      );
+    } else if (result.status === 'unchanged') {
+      await replyEdit(
+        interaction,
+        successEmbed(
+          `${targetUser} already has the right nickname (${result.nickname ? `**${result.nickname}**` : 'none — no rank'}).`,
+        ),
+      );
+    } else if (result.status === 'skipped') {
+      await replyEdit(interaction, warningEmbed(`Skipped ${targetUser}: ${result.reason}.`));
+    } else {
+      await replyEdit(
+        interaction,
+        warningEmbed(`Could not rename ${targetUser}: ${result.error || 'unknown error'}`),
+      );
+    }
+    return;
+  }
+
+  const summary = await prefixManager.syncGuild(guild, {
+    reason: `Rank prefix sync by ${memberTag(interaction.user)}`,
+  });
+  const fields = [
+    {
+      name: 'Summary',
+      value: [
+        `**Checked:** ${summary.total} member(s)`,
+        `**Updated:** ${summary.updated}`,
+        `**Already correct:** ${summary.unchanged}`,
+        `**Skipped:** ${summary.skipped}`,
+        `**Failed:** ${summary.failed}`,
+      ].join('\n'),
+      inline: true,
+    },
+    {
+      name: `Prefix roles found (${summary.prefixRoles})`,
+      value: truncate(
+        Object.entries(RANK_PREFIXES)
+          .map(([, prefix]) => `\`${prefix}\``)
+          .join(' · '),
+        1024,
+      ),
+      inline: false,
+    },
+  ];
+  if (summary.failures.length) {
+    fields.push({
+      name: 'Skipped / failed (first 10)',
+      value: truncate(summary.failures.join('\n'), 1024),
+      inline: false,
+    });
+  }
+  if (!config.prefixes.enabled) {
+    fields.push({
+      name: 'Note',
+      value: 'Automatic prefix updates are off (`RANK_PREFIX_ENABLED=false`); `/syncprefix` still works manually.',
+      inline: false,
+    });
+  }
+  const clean = summary.failed === 0;
+  await replyEdit(interaction, {
+    embeds: [
+      {
+        color: clean ? config.colors.success : config.colors.warning,
+        title: clean ? '✅ Rank prefixes synced' : '⚠️ Rank prefix sync finished with issues',
+        description: 'Ranked members now have `PREFIX | Name` nicknames; everyone else has any stale prefix removed.',
+        fields,
+        footer: { text: 'No rank roles were changed' },
+      },
+    ],
+    allowedMentions: { parse: [] },
+  });
+}
+
+async function syncMemberPrefix(guild, userId, reason) {
+  if (!prefixManager || !config.prefixes.enabled) return null;
+  try {
+    return await prefixManager.syncUser(guild, userId, { reason });
+  } catch (error) {
+    console.warn('Rank prefix update failed:', error.message || error);
+    return { status: 'failed', error: error.message || 'unknown error' };
+  }
+}
+
+// ---------------------------------------------------------------------------
 // /promote and /demote
 // ---------------------------------------------------------------------------
 
@@ -1159,6 +1307,12 @@ async function handlePromoteDemote(interaction, direction) {
     return;
   }
 
+  const prefixResult = await syncMemberPrefix(
+    guild,
+    target.id,
+    `Rank ${direction} by ${memberTag(interaction.user)}`,
+  );
+
   const removedBelowLowest = direction === 'demote' && !change.targetRank;
   const title =
     direction === 'promote'
@@ -1185,6 +1339,22 @@ async function handlePromoteDemote(interaction, direction) {
       },
       { name: 'Team / division', value: tierMention(change.targetTier), inline: true },
       { name: 'Reason', value: truncate(reason || 'No reason provided', 1024), inline: false },
+      {
+        name: 'Nickname',
+        value:
+          prefixResult?.status === 'updated'
+            ? `\`${prefixResult.to}\``
+            : prefixResult?.status === 'unchanged'
+              ? prefixResult.nickname
+                ? `\`${prefixResult.nickname}\` (already correct)`
+                : 'No prefix (no rank)'
+              : prefixResult?.status === 'failed'
+                ? `⚠️ Could not update: ${truncate(prefixResult.error || 'unknown error', 200)}`
+                : prefixResult
+                  ? `⚠️ ${truncate(prefixResult.reason || 'Not updated', 200)}`
+                  : 'Automatic prefix updates are disabled',
+        inline: false,
+      },
     ],
     footer: { text: `${direction === 'promote' ? 'Promoted' : 'Demoted'} by ${memberTag(interaction.user)}` },
   };
@@ -1566,6 +1736,11 @@ async function handleReviewAccept(interaction, parsed) {
     await replyEdit(interaction, errorEmbed(result.error));
     return;
   }
+  const prefixResult = await syncMemberPrefix(
+    interaction.guild,
+    review.userId,
+    `Staff application accepted by ${memberTag(interaction.user)}`,
+  );
   const roleNames = (result.grantedRoles || []).map((role) => `<@&${role.id}>`).join(', ');
   const lines = [
     `✅ Application accepted. Gave ${roleNames || 'the staff roles'} to <@${review.userId}>${
@@ -1573,6 +1748,13 @@ async function handleReviewAccept(interaction, parsed) {
     }.`,
     'Contact them with the next steps.',
   ];
+  if (prefixResult?.status === 'updated') {
+    lines.push(`Nickname set to **${prefixResult.to}**.`);
+  } else if (prefixResult?.status === 'failed') {
+    lines.push(`⚠️ Could not update their nickname: ${truncate(prefixResult.error || 'unknown error', 200)}`);
+  } else if (prefixResult?.status === 'skipped') {
+    lines.push(`⚠️ Nickname not changed: ${prefixResult.reason}.`);
+  }
   if (!result.edited) lines.push('⚠️ I could not update the application post.');
   await replyEdit(interaction, successEmbed(lines.join('\n')));
 }
@@ -1728,6 +1910,10 @@ async function handleCommand(interaction) {
       await handleApplyCommand(interaction);
       break;
 
+    case 'syncprefix':
+      await handleSyncPrefix(interaction);
+      break;
+
     default:
       await replyPrivate(interaction, errorEmbed('Unknown command.'));
   }
@@ -1751,6 +1937,11 @@ async function start() {
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.MessageContent,
     ],
+  });
+
+  prefixManager = createPrefixManager({
+    client,
+    dataDir: config.dataDir,
   });
 
   applicationManager = createApplicationManager({
@@ -1836,6 +2027,32 @@ async function start() {
 
   client.on(Events.ChannelDelete, (channel) => {
     if (applicationManager) applicationManager.handleChannelDelete(channel.id);
+  });
+
+  // Manual rank role changes (and self renames) keep `PREFIX | Name` in sync.
+  client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
+    if (!prefixManager || !config.prefixes.enabled) return;
+    if (!newMember?.guild || newMember.user?.bot) return;
+    if (client.user?.id && newMember.id === client.user.id) return;
+
+    const oldRoles = oldMember?.roles?.cache;
+    const newRoles = newMember.roles?.cache;
+    const rolesChanged = Boolean(
+      oldRoles &&
+        newRoles &&
+        (oldRoles.size !== newRoles.size ||
+          [...newRoles.keys()].some((roleId) => !oldRoles.has(roleId))),
+    );
+    const nicknameChanged = oldMember && oldMember.nickname !== newMember.nickname;
+    if (!rolesChanged && !nicknameChanged) return;
+
+    try {
+      await prefixManager.syncMember(newMember.guild, newMember, {
+        reason: rolesChanged ? 'Rank role changed' : 'Nickname changed',
+      });
+    } catch (error) {
+      console.warn('Rank prefix update failed:', error.message || error);
+    }
   });
 
   client.on(Events.Error, (error) => console.error('Client error:', error));
