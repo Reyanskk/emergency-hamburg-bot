@@ -16,6 +16,7 @@ const {
 const config = require('./config');
 const ranks = require('./ranks');
 const { findLogChannel, logChannelLabel, buildLogMessage } = require('./channels');
+const { textEmbed, basePayload, replyPrivate, replyEdit } = require('./interactions');
 const {
   PANEL_BUTTON_ID,
   HOURS_SELECT_ID,
@@ -57,10 +58,6 @@ async function startWebPanel(readyClient) {
 // Small shared helpers
 // ---------------------------------------------------------------------------
 
-function textEmbed(description, extra = {}) {
-  return { color: config.colors.accent, description, ...extra };
-}
-
 function errorEmbed(description) {
   return { color: config.colors.error, description: `❌ ${description}` };
 }
@@ -78,26 +75,6 @@ function truncate(text, max) {
   if (value.length <= max) return value;
   if (max <= 1) return value.slice(0, max);
   return `${value.slice(0, max - 1)}…`;
-}
-
-function basePayload(payload) {
-  const base = typeof payload === 'string' ? { embeds: [textEmbed(payload)] } : { ...payload };
-  if (!base.allowedMentions) base.allowedMentions = { parse: [] };
-  return base;
-}
-
-async function replyPrivate(interaction, payload) {
-  const base = basePayload(payload);
-  try {
-    if (interaction.deferred) return await interaction.editReply(base);
-    if (interaction.replied) {
-      return await interaction.followUp({ ...base, flags: MessageFlags.Ephemeral });
-    }
-    return await interaction.reply({ ...base, flags: MessageFlags.Ephemeral });
-  } catch (error) {
-    console.warn('Could not send interaction reply:', error.message);
-    return null;
-  }
 }
 
 async function handleInteractionError(interaction, error) {
@@ -991,16 +968,6 @@ async function handleSetupCommand(interaction) {
 // ---------------------------------------------------------------------------
 // /promote and /demote
 // ---------------------------------------------------------------------------
-
-async function replyEdit(interaction, payload) {
-  const base = basePayload(payload);
-  try {
-    return await interaction.editReply(base);
-  } catch (error) {
-    console.warn('Could not edit interaction reply:', error.message);
-    return null;
-  }
-}
 
 async function handlePromoteDemote(interaction, direction) {
   const guild = interaction.guild;

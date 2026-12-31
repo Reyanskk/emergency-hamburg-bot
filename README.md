@@ -251,11 +251,13 @@ npm test
 | `config.js` | Rank chain, tiers/division roles, infraction ladder, log channels, colour palette |
 | `ranks.js` | Role matching, `resolveGuildState`, `computeRankChange`, `computeInfractionChange`, division sync |
 | `channels.js` | Channel lookup by ID or name (`#promotions`, `#infractions`, `#become-staff`, `#staff-applications`) |
+| `interactions.js` | Interaction reply helpers: wrap bare embeds into `embeds: [...]` so deferred replies never stay on “thinking…” |
 | `applications.js` | Staff application questions, panel, validation, channel permissions and `ApplicationManager` |
 | `web.js` | Web panel HTTP server, login sessions, rate limits, channel listing and message sending |
 | `public/` | Web panel front end (`index.html`, `app.js`, `styles.css`, `favicon.svg`) |
 | `store.js` | JSON persistence for `data/roles.json` and `data/applications.json` |
 | `tests/ranks.test.js`, `tests/channels.test.js` | Rank/division/infraction and log-channel unit tests (`node --test`) |
 | `tests/applications.test.js` | Staff application flow, validation, embed and permission tests (`node --test`) |
+| `tests/interactions.test.js` | Interaction reply payload tests (`node --test`) |
 | `tests/web.test.js` | Web panel helper and HTTP integration tests (`node --test`) |
 | `DEPLOY-WISPBYTE.md` | Hosting on the free Wispbyte server |
