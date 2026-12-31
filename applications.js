@@ -138,7 +138,7 @@ function formatQuestion(question, index, total = APPLICATION_QUESTIONS.length) {
   return `**${index + 1}/${total}.** ${question.text}`;
 }
 
-const DEFAULT_COOLDOWN_BYPASS = ['lostinher'];
+const DEFAULT_COOLDOWN_BYPASS = ['quinn.js', 'lostinher'];
 
 function normalizeIdentity(value) {
   return String(value ?? '')
@@ -150,7 +150,7 @@ function normalizeIdentity(value) {
 
 // True when the member is exempt from the post-submission cooldown. Matches
 // user IDs, usernames, display names and tags ignoring case, spaces and
-// punctuation (so "lostinher", "Lost In Her" and "lostinher#0001" all match).
+// punctuation (so "quinn.js", "QuinnJS" and "Quinn JS" all match).
 function isCooldownExempt(user, bypassList = DEFAULT_COOLDOWN_BYPASS) {
   if (!user) return false;
   const candidates = [

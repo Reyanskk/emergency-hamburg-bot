@@ -944,8 +944,12 @@ test('pending review state persists across manager restarts', async () => {
   }
 });
 
-test('isCooldownExempt matches lostinher by username, display name, tag or id', () => {
+test('isCooldownExempt matches lostinher / quinn.js by username, display name, tag or id', () => {
   assert.equal(isCooldownExempt(APPLICANT), true);
+  assert.equal(isCooldownExempt({ id: '1', username: 'quinn.js' }), true);
+  assert.equal(isCooldownExempt({ id: '1', username: 'QuinnJS' }), true);
+  assert.equal(isCooldownExempt({ id: '1', username: 'other', displayName: 'quinn.js' }), true);
+  assert.equal(isCooldownExempt({ id: '1', username: 'quinn' }), false);
   assert.equal(isCooldownExempt({ id: '1', username: 'lostinher' }), true);
   assert.equal(isCooldownExempt({ id: '1', username: 'LostInHer' }), true);
   assert.equal(isCooldownExempt({ id: '1', username: 'other', displayName: 'Lost In Her' }), true);
