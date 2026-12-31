@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Server Messenger</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section id="loading-view" class="card center">
+        <div class="spinner" aria-hidden="true"></div>
+        <p class="muted">Checking sign-in…</p>
+      </section>
+
+      <section id="login-view" class="card auth" hidden>
+        <img src="/favicon.svg" alt="" class="logo" width="56" height="56" />
+        <h1>Server Messenger</h1>
+        <p class="muted">Send messages as the bot to any channel in the server.</p>
+        <form id="login-form" autocomplete="off" novalidate>
+          <label for="password">Panel password</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            placeholder="Enter the password from WEB_PASSWORD"
+            required
+          />
+          <p id="login-error" class="error" role="alert" hidden></p>
+          <button id="login-button" type="submit" class="primary">Log in</button>
+        </form>
+      </section>
+
+      <section id="app-view" hidden>
+        <header class="topbar card">
+          <div class="brand">
+            <img src="/favicon.svg" alt="" width="36" height="36" />
+            <div>
+              <strong>Server Messenger</strong>
+              <div class="status"><span id="status-dot" class="dot"></span><span id="status-text">Connecting…</span></div>
+            </div>
+          </div>
+          <button id="logout-button" type="button" class="ghost">Log out</button>
+        </header>
+
+        <form id="send-form" class="card compose" novalidate>
+          <div class="field">
+            <label for="channel">Channel</label>
+            <select id="channel" name="channel" required>
+              <option value="">Loading channels…</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="message">Message</label>
+            <textarea
+              id="message"
+              name="message"
+              rows="6"
+              maxlength="2000"
+              placeholder="Type the message the bot should send…"
+              required
+            ></textarea>
+            <div class="counter-row">
+              <span id="embed-hint" class="muted small" hidden>In embed mode, the message becomes the embed description.</span>
+              <span id="counter" class="muted small">0 / 2000</span>
+            </div>
+          </div>
+
+          <label class="toggle">
+            <input id="embed" name="embed" type="checkbox" />
+            <span>Send as an embed</span>
+          </label>
+
+          <div id="embed-options" class="embed-options" hidden>
+            <div class="field">
+              <label for="embed-title">Embed title <span class="muted">(optional)</span></label>
+              <input id="embed-title" name="embed-title" type="text" maxlength="256" placeholder="Announcement" />
+            </div>
+            <div class="field color-field">
+              <label for="embed-color">Embed color</label>
+              <div class="color-control">
+                <input id="embed-color" name="embed-color" type="color" value="#dc2626" />
+                <span class="muted small">Left bar color of the embed</span>
+              </div>
+            </div>
+          </div>
+
+          <p id="send-error" class="error" role="alert" hidden></p>
+          <p id="send-success" class="success" role="status" hidden></p>
+
+          <div class="actions">
+            <button id="send-button" type="submit" class="primary">Send message</button>
+            <button id="clear-button" type="button" class="ghost">Clear</button>
+          </div>
+        </form>
+
+        <p class="footnote muted small">
+          Messages are sent by the bot account. Mentions are disabled. You can send up to 20 messages per minute.
+        </p>
+      </section>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>

@@ -21,6 +21,27 @@ function envList(name) {
     .filter(Boolean);
 }
 
+function envBool(name, fallback = false) {
+  const value = envText(name).toLowerCase();
+  if (!value) return fallback;
+  if (['1', 'true', 'yes', 'on'].includes(value)) return true;
+  if (['0', 'false', 'no', 'off'].includes(value)) return false;
+  return fallback;
+}
+
+// Web panel port: WEB_PORT wins, then PORT / SERVER_PORT (many hosts set these automatically).
+const webPortText = envText('WEB_PORT') || envText('PORT') || envText('SERVER_PORT');
+const webPort = /^\d+$/.test(webPortText) && Number(webPortText) > 0 ? Number(webPortText) : 0;
+
+// Optional web panel for sending messages to any channel in the server.
+// Starts only when a port AND a password are configured.
+const web = {
+  enabled: envBool('WEB_ENABLED', Boolean(webPort)),
+  port: webPort,
+  host: envText('WEB_HOST', '0.0.0.0'),
+  password: envText('WEB_PASSWORD'),
+};
+
 // Team / division tiers, in the order they appear in the rank chain.
 // Ownership Team has no division role; the other three each have one role.
 const tiers = {
@@ -139,6 +160,8 @@ const config = {
   // Extra roles (besides Ownership Team ranks and High Rank Team) that may
   // use /promote and /demote. Comma-separated role names in MANAGER_ROLE_NAMES.
   managerRoleNames: envList('MANAGER_ROLE_NAMES'),
+
+  web,
 };
 
 module.exports = config;

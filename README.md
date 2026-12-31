@@ -6,6 +6,7 @@ A Discord bot for the **Emergency Hamburg** server that runs the staff rank chai
 - `/infract` applies the red infraction roles: **Warning 1 → Warning 2 → Warning 3 → Strike 1 → Strike 2 → Strike 3**. It replies privately and does **not** post in any channel.
 - `/setup run` links the **existing** rank and division roles (nothing is created for them) and creates or recolours any missing infraction roles in the same red.
 - `/rank`, `/ranks`, `/help`, `/ping`, `/version`.
+- **Optional web panel** — a small password-protected page hosted by the bot process (e.g. on your free Wispbyte subdomain) to send messages or embeds as the bot to **any** channel in the server. It only starts when `WEB_PORT` and `WEB_PASSWORD` are set.
 
 The rank roles and division roles are already in the server — the bot only links to them. If you are deploying fresh, see **[DEPLOY-WISPBYTE.md](DEPLOY-WISPBYTE.md)**.
 
@@ -67,6 +68,34 @@ Every member keeps exactly **one** rank role and the matching team/division role
 - Override with `PROMOTIONS_CHANNEL_ID` / `INFRACTIONS_CHANNEL_ID` (IDs win), or `PROMOTIONS_CHANNEL_NAME` / `INFRACTIONS_CHANNEL_NAME`.
 - The bot needs **View Channel**, **Send Messages** and **Embed Links** in both channels. If a channel is missing, the command still works and the private reply tells you the log could not be posted; `/setup status` also lists both log channels.
 - The public post pings only the promoted/demoted member.
+
+---
+
+## Web panel (send messages from a browser)
+
+An **optional** mini website served by the same bot process. Open it in a browser, log in with the panel password, pick any text/announcement channel in the server and send a plain message or an embed as the bot.
+
+- **Optional:** it starts only when **both** `WEB_PORT` and `WEB_PASSWORD` are set. Without them the bot runs exactly as before.
+- **Password-protected:** login with `WEB_PASSWORD`; the session is an `HttpOnly`, `SameSite=Strict` cookie (plus `Secure` behind HTTPS proxies). Wrong passwords are rate-limited (8 failures per 10 minutes per IP).
+- **Channel list:** only **text/announcement** channels in `GUILD_ID` (or every server the bot is in if `GUILD_ID` is not set) where the bot has **View Channel** and **Send Messages** are offered. Channels it cannot post in are hidden; sending to any other channel is rejected server-side.
+- **Message rules:** plain text up to 2000 characters, or an embed with optional title (≤256), color (hex) and the message as description. Mentions are disabled (`allowedMentions: { parse: [] }`) so messages never ping `@everyone` or roles.
+- **Rate limits:** about one message per second and at most 20 messages per minute per login session.
+- **Security headers:** strict CSP (`default-src 'self'`), no inline scripts, no framing, no caching of API responses. No new dependencies — built with Node's `http`, `fs` and `crypto`.
+- **Result:** after sending, the panel shows a link to the message in Discord.
+- **Hosting:** on Wispbyte, set `WEB_PORT` to the port from the server's **Address** and `WEB_PASSWORD` to a secret, then map the server/port on the Wispbyte **Subdomains** page. See [DEPLOY-WISPBYTE.md](DEPLOY-WISPBYTE.md).
+- **Keep the bot online:** the page is served while the bot process is running; if the bot stops, the page is unreachable. Anyone with the password can post as the bot in any channel it can see, so use a long password and do not share the URL.
+
+### Web panel API (used by the browser)
+
+| Route | Purpose |
+| --- | --- |
+| `GET /` | The panel page (login + composer) |
+| `GET /api/health` | `{ ok, online, bot }` |
+| `GET /api/session` | Whether the current cookie is logged in |
+| `POST /api/login` | `{ password }` → sets session cookie |
+| `POST /api/logout` | Ends the session |
+| `GET /api/channels` | List of sendable channels (login required) |
+| `POST /api/send` | `{ channelId, content, embed?, embedTitle?, embedColor? }` (login required) |
 
 ---
 
@@ -146,6 +175,10 @@ If a rank or division role is missing, `/setup run` lists it. Create it in **Ser
 | `INFRACTIONS_CHANNEL_ID` | optional | Channel ID for `/demote` logs (wins over the name) |
 | `INFRACTIONS_CHANNEL_NAME` | optional | Name for the `/demote` log channel; default `infractions` (`#infractions`) |
 | `DATA_DIR` | optional | Folder for `data/roles.json` (linked role IDs); defaults to `./data` |
+| `WEB_PORT` | optional | Port for the web panel (e.g. the port from Wispbyte's server Address). Falls back to `PORT` / `SERVER_PORT`. Panel starts only if a port **and** password are set |
+| `WEB_PASSWORD` | optional | Password to log in to the web panel. Required for the panel to start |
+| `WEB_HOST` | optional | Bind address for the web panel; default `0.0.0.0` |
+| `WEB_ENABLED` | optional | Set `false` to turn the web panel off even when port and password are set (default: on when a port is set) |
 
 Copy `.env.example` to `.env` for local use.
 
@@ -156,6 +189,8 @@ npm install
 cp .env.example .env   # fill in DISCORD_TOKEN, CLIENT_ID, GUILD_ID
 npm start
 ```
+
+To try the web panel locally, also set `WEB_PORT=3000` and `WEB_PASSWORD=some-secret` in `.env`, then open <http://localhost:3000> while the bot is running.
 
 Tests:
 
@@ -171,6 +206,9 @@ npm test
 | `config.js` | Rank chain, tiers/division roles, infraction ladder, log channels, colour palette |
 | `ranks.js` | Role matching, `resolveGuildState`, `computeRankChange`, `computeInfractionChange`, division sync |
 | `channels.js` | Log channel lookup by ID or name (`#promotions`, `#infractions`) |
+| `web.js` | Web panel HTTP server, login sessions, rate limits, channel listing and message sending |
+| `public/` | Web panel front end (`index.html`, `app.js`, `styles.css`, `favicon.svg`) |
 | `store.js` | JSON persistence for `data/roles.json` |
 | `tests/ranks.test.js`, `tests/channels.test.js` | Rank/division/infraction and log-channel unit tests (`node --test`) |
+| `tests/web.test.js` | Web panel helper and HTTP integration tests (`node --test`) |
 | `DEPLOY-WISPBYTE.md` | Hosting on the free Wispbyte server |

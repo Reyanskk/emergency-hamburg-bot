@@ -16,9 +16,34 @@ const {
 const config = require('./config');
 const ranks = require('./ranks');
 const { findLogChannel, logChannelLabel } = require('./channels');
+const { startWebServer } = require('./web');
 const { version: BOT_VERSION } = require('./package.json');
 
 let client = null;
+let webServer = null;
+
+async function startWebPanel(readyClient) {
+  if (!config.web.enabled) return;
+  if (!config.web.password) {
+    console.warn('Web panel: WEB_PASSWORD is missing — skipping web panel.');
+    return;
+  }
+  if (!config.web.port) {
+    console.warn('Web panel: WEB_PORT is missing — skipping web panel.');
+    return;
+  }
+  try {
+    webServer = await startWebServer({
+      client: readyClient,
+      port: config.web.port,
+      host: config.web.host,
+      password: config.web.password,
+      guildId: config.guildId,
+    });
+  } catch (error) {
+    console.warn('Web panel failed to start:', error.message || error);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Small shared helpers
@@ -1497,6 +1522,8 @@ async function start() {
     } catch (error) {
       console.error('Failed to register slash commands:', error);
     }
+
+    await startWebPanel(readyClient);
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {
@@ -1516,6 +1543,13 @@ async function start() {
 
 async function shutdown(signal) {
   console.log(`\nReceived ${signal}, shutting down...`);
+  if (webServer) {
+    await new Promise((resolve) => {
+      webServer.close(() => resolve());
+      setTimeout(resolve, 1500);
+    });
+    webServer = null;
+  }
   if (client) await Promise.resolve(client.destroy()).catch(() => {});
   process.exit(0);
 }

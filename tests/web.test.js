@@ -1,0 +1,618 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { ChannelType } = require('discord.js');
+
+const {
+  parseCookies,
+  safeEqualText,
+  parseColor,
+  buildDiscordPayload,
+  listSendableChannels,
+  createWebServer,
+  startWebServer,
+} = require('../web');
+
+// ---------------------------------------------------------------------------
+// Pure helpers
+// ---------------------------------------------------------------------------
+
+test('parseCookies reads multiple cookies and tolerates malformed values', () => {
+  assert.deepEqual(parseCookies('eh_panel=abc123; theme=dark; broken; x=%E0%A4%A'), {
+    eh_panel: 'abc123',
+    theme: 'dark',
+    x: '%E0%A4%A',
+  });
+  assert.deepEqual(parseCookies(''), {});
+  assert.deepEqual(parseCookies(undefined), {});
+});
+
+test('safeEqualText compares passwords without leaking length', () => {
+  assert.equal(safeEqualText('hunter2', 'hunter2'), true);
+  assert.equal(safeEqualText('hunter2', 'hunter3'), false);
+  assert.equal(safeEqualText('short', 'much longer password'), false);
+  assert.equal(safeEqualText('', ''), true);
+});
+
+test('parseColor accepts hex strings, numbers and falls back safely', () => {
+  assert.equal(parseColor('#dc2626'), 0xdc2626);
+  assert.equal(parseColor('2563eb'), 0x2563eb);
+  assert.equal(parseColor('#fff'), 0xffffff);
+  assert.equal(parseColor(0x123456), 0x123456);
+  assert.equal(parseColor('#zzzzzz', 0x000000), 0x000000);
+  assert.equal(parseColor('', 0xabcdef), 0xabcdef);
+  assert.equal(parseColor(null), 0xdc2626);
+  assert.equal(parseColor(-1, 0x010203), 0x010203);
+});
+
+test('buildDiscordPayload builds plain messages and disables mentions', () => {
+  const result = buildDiscordPayload({ content: '  Hello @everyone  ' });
+  assert.deepEqual(result, {
+    ok: true,
+    payload: { content: 'Hello @everyone', allowedMentions: { parse: [] } },
+  });
+});
+
+test('buildDiscordPayload validates empty, too long and non-string input', () => {
+  assert.equal(buildDiscordPayload({}).ok, false);
+  assert.equal(buildDiscordPayload({ content: '   ' }).ok, false);
+  assert.equal(buildDiscordPayload({ content: 123 }).ok, false);
+  assert.equal(buildDiscordPayload({ content: 'a'.repeat(2001) }).ok, false);
+  assert.equal(buildDiscordPayload({ content: 'a'.repeat(2000) }).ok, true);
+});
+
+test('buildDiscordPayload builds embeds with title, color and description', () => {
+  const result = buildDiscordPayload({
+    content: 'Body text',
+    embed: true,
+    embedTitle: '  Maintenance  ',
+    embedColor: '#16a34a',
+  });
+  assert.deepEqual(result, {
+    ok: true,
+    payload: {
+      embeds: [{ color: 0x16a34a, title: 'Maintenance', description: 'Body text' }],
+      allowedMentions: { parse: [] },
+    },
+  });
+});
+
+test('buildDiscordPayload allows title-only embeds and rejects invalid embed input', () => {
+  const titleOnly = buildDiscordPayload({ embed: true, embedTitle: 'Notice' });
+  assert.equal(titleOnly.ok, true);
+  assert.deepEqual(titleOnly.payload.embeds, [{ color: 0xdc2626, title: 'Notice' }]);
+
+  assert.equal(buildDiscordPayload({ embed: true, embedTitle: '' }).ok, false);
+  assert.equal(buildDiscordPayload({ embed: true, embedTitle: 'x'.repeat(257) }).ok, false);
+  assert.equal(
+    buildDiscordPayload({ embed: true, embedTitle: 'x'.repeat(256) }).ok,
+    true,
+  );
+  assert.equal(buildDiscordPayload({ content: 'x'.repeat(2001), embed: true, embedTitle: 'T' }).ok, false);
+});
+
+// ---------------------------------------------------------------------------
+// Channel listing
+// ---------------------------------------------------------------------------
+
+function makeFakeClient() {
+  const sent = [];
+  const category = { name: 'Information' };
+
+  const general = {
+    id: '555',
+    name: 'general',
+    type: ChannelType.GuildText,
+    parent: category,
+    rawPosition: 2,
+    send: async (payload) => {
+      sent.push({ channelId: '555', payload });
+      return { id: '999' };
+    },
+  };
+  const announcements = {
+    id: '444',
+    name: 'announcements',
+    type: ChannelType.GuildAnnouncement,
+    parent: category,
+    rawPosition: 1,
+    send: async (payload) => {
+      sent.push({ channelId: '444', payload });
+      return { id: '888' };
+    },
+  };
+  const hidden = {
+    id: '666',
+    name: 'staff-only',
+    type: ChannelType.GuildText,
+    parent: null,
+    rawPosition: 3,
+    botCanSend: false,
+    send: async () => ({ id: '777' }),
+  };
+  const voice = {
+    id: '333',
+    name: 'Voice',
+    type: ChannelType.GuildVoice,
+    parent: null,
+    rawPosition: 4,
+  };
+  const otherGuildChannel = {
+    id: '222',
+    name: 'other-guild',
+    type: ChannelType.GuildText,
+    parent: null,
+    rawPosition: 0,
+    send: async () => ({ id: '111' }),
+  };
+
+  const guild = {
+    id: '111',
+    name: 'Test Guild',
+    members: {
+      me: {
+        permissionsIn: (channel) => ({
+          has: (bit) => {
+            assert.equal(bit, 1n << 11n); // SendMessages
+            return channel.botCanSend !== false;
+          },
+        }),
+      },
+    },
+    channels: { cache: new Map([general, announcements, hidden, voice].map((c) => [c.id, c])) },
+  };
+  const otherGuild = {
+    id: '222',
+    name: 'Other Guild',
+    members: {
+      me: {
+        permissionsIn: () => ({ has: () => true }),
+      },
+    },
+    channels: { cache: new Map([[otherGuildChannel.id, otherGuildChannel]]) },
+  };
+
+  const allChannels = new Map([general, announcements, hidden, voice, otherGuildChannel].map((c) => [c.id, c]));
+
+  return {
+    sent,
+    client: {
+      isReady: () => true,
+      user: { tag: 'TestBot#0001' },
+      guilds: { cache: new Map([[guild.id, guild], [otherGuild.id, otherGuild]]) },
+      channels: { cache: allChannels, fetch: async () => null },
+    },
+  };
+}
+
+test('listSendableChannels filters by type, permission and guild, then sorts', () => {
+  const { client } = makeFakeClient();
+  const channels = listSendableChannels(client, '111');
+  assert.deepEqual(
+    channels.map((c) => c.id),
+    ['444', '555'],
+  );
+  assert.deepEqual(channels[0], {
+    id: '444',
+    name: 'announcements',
+    guildId: '111',
+    guildName: 'Test Guild',
+    category: 'Information',
+    position: 1,
+  });
+});
+
+test('listSendableChannels without guildId includes other guilds', () => {
+  const { client } = makeFakeClient();
+  assert.deepEqual(
+    listSendableChannels(client).map((c) => c.id),
+    ['222', '444', '555'],
+  );
+  assert.deepEqual(listSendableChannels(null), []);
+});
+
+// ---------------------------------------------------------------------------
+// HTTP integration
+// ---------------------------------------------------------------------------
+
+async function withServer(fn, options = {}) {
+  const fake = makeFakeClient();
+  const server = createWebServer({
+    client: fake.client,
+    password: 'secret-password',
+    guildId: '111',
+    quiet: true,
+    ...options,
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    await fn({ base, fake });
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+async function login(base, password = 'secret-password', headers = {}) {
+  const res = await fetch(`${base}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ password }),
+  });
+  const setCookie = res.headers.get('set-cookie') || '';
+  return { res, setCookie, cookie: setCookie.split(';')[0] };
+}
+
+async function postJson(base, path, cookie, body) {
+  const res = await fetch(`${base}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  return { res, data };
+}
+
+test('health and session endpoints work without logging in', async () => {
+  await withServer(async ({ base }) => {
+    const health = await fetch(`${base}/api/health`);
+    assert.equal(health.status, 200);
+    assert.deepEqual(await health.json(), { ok: true, online: true, bot: 'TestBot#0001' });
+
+    const session = await fetch(`${base}/api/session`);
+    assert.equal(session.status, 200);
+    assert.deepEqual(await session.json(), { authenticated: false, bot: 'TestBot#0001' });
+
+    const channels = await fetch(`${base}/api/channels`);
+    assert.equal(channels.status, 401);
+
+    const send = await postJson(base, '/api/send', '', { channelId: '555', content: 'nope' });
+    assert.equal(send.res.status, 401);
+  });
+});
+
+test('login rejects wrong passwords and accepts the configured password with a hardened cookie', async () => {
+  await withServer(async ({ base }) => {
+    const wrong = await login(base, 'wrong');
+    assert.equal(wrong.res.status, 401);
+    assert.equal(wrong.setCookie, '');
+
+    const ok = await login(base);
+    assert.equal(ok.res.status, 200);
+    assert.equal(ok.res.headers.get('set-cookie').includes('HttpOnly'), true);
+    assert.equal(ok.res.headers.get('set-cookie').includes('SameSite=Strict'), true);
+    assert.equal(ok.res.headers.get('set-cookie').includes('Secure'), false);
+    assert.match(ok.cookie, /^eh_panel=[0-9a-f]{64}$/);
+
+    const session = await fetch(`${base}/api/session`, { headers: { Cookie: ok.cookie } });
+    assert.deepEqual(await session.json(), { authenticated: true, bot: 'TestBot#0001' });
+  });
+});
+
+test('login cookie gets the Secure flag behind an https proxy', async () => {
+  await withServer(async ({ base }) => {
+    const ok = await login(base, 'secret-password', { 'x-forwarded-proto': 'https' });
+    assert.equal(ok.res.status, 200);
+    assert.equal(ok.res.headers.get('set-cookie').includes('Secure'), true);
+  });
+});
+
+test('login is locked out after repeated failures from the same client', async () => {
+  await withServer(async ({ base }) => {
+    for (let i = 0; i < 8; i += 1) {
+      const attempt = await login(base, `wrong-${i}`);
+      assert.equal(attempt.res.status, 401);
+    }
+    const blocked = await login(base, 'wrong-again');
+    assert.equal(blocked.res.status, 429);
+    assert.match((await blocked.res.json()).error, /Too many attempts/);
+
+    const lockedOutCorrect = await login(base);
+    assert.equal(lockedOutCorrect.res.status, 429);
+  });
+});
+
+test('channels endpoint lists only sendable channels after login', async () => {
+  await withServer(async ({ base }) => {
+    const { cookie } = await login(base);
+    const res = await fetch(`${base}/api/channels`, { headers: { Cookie: cookie } });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.bot, 'TestBot#0001');
+    assert.deepEqual(
+      data.channels.map((c) => c.id),
+      ['444', '555'],
+    );
+  });
+});
+
+test('sending a plain message calls the channel and returns a Discord link', async () => {
+  await withServer(async ({ base, fake }) => {
+    const { cookie } = await login(base);
+    const { res, data } = await postJson(base, '/api/send', cookie, {
+      channelId: '555',
+      content: '  Server restart in 5 minutes  ',
+    });
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(fake.sent, [
+      {
+        channelId: '555',
+        payload: { content: 'Server restart in 5 minutes', allowedMentions: { parse: [] } },
+      },
+    ]);
+    assert.deepEqual(data, {
+      ok: true,
+      channel: { id: '555', name: 'general' },
+      messageId: '999',
+      link: 'https://discord.com/channels/111/555/999',
+    });
+  });
+});
+
+test('sending an embed uses the embed payload', async () => {
+  await withServer(async ({ base, fake }) => {
+    const { cookie } = await login(base);
+    const { res } = await postJson(base, '/api/send', cookie, {
+      channelId: '444',
+      content: 'Line one\nLine two',
+      embed: true,
+      embedTitle: 'Announcement',
+      embedColor: '#2563eb',
+    });
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(fake.sent[0], {
+      channelId: '444',
+      payload: {
+        embeds: [
+          {
+            color: 0x2563eb,
+            title: 'Announcement',
+            description: 'Line one\nLine two',
+          },
+        ],
+        allowedMentions: { parse: [] },
+      },
+    });
+  });
+});
+
+test('send endpoint rejects invalid input and unavailable channels', async () => {
+  await withServer(async ({ base, fake }) => {
+    const { cookie } = await login(base);
+
+    const noChannel = await postJson(base, '/api/send', cookie, { channelId: '', content: 'hi' });
+    assert.equal(noChannel.res.status, 400);
+    assert.match(noChannel.data.error, /Choose a channel/);
+
+    const badChannelId = await postJson(base, '/api/send', cookie, { channelId: 'abc', content: 'hi' });
+    assert.equal(badChannelId.res.status, 400);
+
+    const notAllowed = await postJson(base, '/api/send', cookie, { channelId: '666', content: 'hi' });
+    assert.equal(notAllowed.res.status, 400);
+    assert.match(notAllowed.data.error, /not available/);
+
+    const otherGuild = await postJson(base, '/api/send', cookie, { channelId: '222', content: 'hi' });
+    assert.equal(otherGuild.res.status, 400);
+
+    const voice = await postJson(base, '/api/send', cookie, { channelId: '333', content: 'hi' });
+    assert.equal(voice.res.status, 400);
+
+    const empty = await postJson(base, '/api/send', cookie, { channelId: '555', content: '   ' });
+    assert.equal(empty.res.status, 400);
+
+    const tooLong = await postJson(base, '/api/send', cookie, {
+      channelId: '555',
+      content: 'a'.repeat(2001),
+    });
+    assert.equal(tooLong.res.status, 400);
+    assert.match(tooLong.data.error, /2000/);
+
+    assert.deepEqual(fake.sent, []);
+  });
+});
+
+test('send endpoint throttles rapid and excessive messages per session', async () => {
+  await withServer(async ({ base, fake }) => {
+    const { cookie } = await login(base);
+
+    const first = await postJson(base, '/api/send', cookie, { channelId: '555', content: 'one' });
+    assert.equal(first.res.status, 200);
+
+    const rapid = await postJson(base, '/api/send', cookie, { channelId: '555', content: 'two' });
+    assert.equal(rapid.res.status, 429);
+    assert.match(rapid.data.error, /wait a second/);
+    assert.equal(fake.sent.length, 1);
+  });
+
+  await withServer(
+    async ({ base, fake }) => {
+      const { cookie } = await login(base);
+      const first = await postJson(base, '/api/send', cookie, { channelId: '555', content: 'one' });
+      assert.equal(first.res.status, 200);
+      const second = await postJson(base, '/api/send', cookie, { channelId: '555', content: 'two' });
+      assert.equal(second.res.status, 200);
+      const third = await postJson(base, '/api/send', cookie, { channelId: '555', content: 'three' });
+      assert.equal(third.res.status, 429);
+      assert.match(third.data.error, /Too many messages/);
+      assert.equal(fake.sent.length, 2);
+    },
+    { minSendGapMs: 0, maxSendsPerWindow: 2, sendWindowMs: 60 * 1000 },
+  );
+});
+
+test('send endpoint handles Discord failures without crashing', async () => {
+  await withServer(
+    async ({ base, fake }) => {
+      const { cookie } = await login(base);
+      fake.client.channels.cache.get('555').send = async () => {
+        throw new Error('Missing Permissions');
+      };
+      const { res, data } = await postJson(base, '/api/send', cookie, {
+        channelId: '555',
+        content: 'hello',
+      });
+      assert.equal(res.status, 502);
+      assert.match(data.error, /Missing Permissions/);
+    },
+    { quiet: true },
+  );
+});
+
+test('json body limit and malformed json are rejected', async () => {
+  await withServer(async ({ base }) => {
+    const { cookie } = await login(base);
+
+    const broken = await postJson(base, '/api/send', cookie, '{"channelId":');
+    assert.equal(broken.res.status, 400);
+
+    const huge = await postJson(base, '/api/send', cookie, {
+      channelId: '555',
+      content: 'x',
+      padding: 'y'.repeat(20 * 1024),
+    });
+    assert.equal(huge.res.status, 413);
+  });
+});
+
+test('logout invalidates the session cookie', async () => {
+  await withServer(async ({ base }) => {
+    const { cookie } = await login(base);
+    const send = await postJson(base, '/api/send', cookie, { channelId: '555', content: 'before logout' });
+    assert.equal(send.res.status, 200);
+
+    const logout = await postJson(base, '/api/logout', cookie, {});
+    assert.equal(logout.res.status, 200);
+    assert.match(logout.res.headers.get('set-cookie'), /Max-Age=0/);
+
+    const after = await postJson(base, '/api/send', cookie, { channelId: '555', content: 'after logout' });
+    assert.equal(after.res.status, 401);
+
+    const channels = await fetch(`${base}/api/channels`, { headers: { Cookie: cookie } });
+    assert.equal(channels.status, 401);
+  });
+});
+
+test('expired sessions are rejected', async () => {
+  await withServer(
+    async ({ base }) => {
+      const { cookie } = await login(base);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      const res = await fetch(`${base}/api/channels`, { headers: { Cookie: cookie } });
+      assert.equal(res.status, 401);
+    },
+    { sessionTtlMs: 10 },
+  );
+});
+
+test('static assets are served with security headers and CSP', async () => {
+  await withServer(async ({ base }) => {
+    for (const [route, type] of [
+      ['/', 'text/html'],
+      ['/index.html', 'text/html'],
+      ['/app.js', 'text/javascript'],
+      ['/styles.css', 'text/css'],
+      ['/favicon.svg', 'image/svg+xml'],
+    ]) {
+      const res = await fetch(`${base}${route}`);
+      assert.equal(res.status, 200, route);
+      assert.equal(res.headers.get('content-type').startsWith(type), true, route);
+      assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(res.headers.get('x-frame-options'), 'DENY');
+      const csp = res.headers.get('content-security-policy');
+      assert.match(csp, /default-src 'self'/);
+      assert.match(csp, /script-src 'self'/);
+      assert.match(csp, /frame-ancestors 'none'/);
+      const body = await res.text();
+      assert.equal(body.includes('secret-password'), false);
+    }
+
+    const index = await (await fetch(`${base}/`)).text();
+    assert.equal(index.includes('Server Messenger'), true);
+
+    const missing = await fetch(`${base}/does-not-exist`);
+    assert.equal(missing.status, 404);
+
+    const apiMissing = await fetch(`${base}/api/does-not-exist`);
+    assert.equal(apiMissing.status, 401);
+
+    const { cookie } = await login(base);
+    const apiMissingAuthed = await fetch(`${base}/api/does-not-exist`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(apiMissingAuthed.status, 404);
+
+    const wrongMethod = await fetch(`${base}/api/health`, { method: 'POST' });
+    assert.equal(wrongMethod.status, 401);
+    const wrongMethodAuthed = await fetch(`${base}/api/health`, {
+      method: 'POST',
+      headers: { Cookie: cookie },
+    });
+    assert.equal(wrongMethodAuthed.status, 404);
+  });
+});
+
+test('startWebServer skips when no port is given and starts/listens when a port is given', async () => {
+  assert.equal(await startWebServer({ port: undefined, quiet: true }), null);
+  assert.equal(await startWebServer({ port: '', quiet: true }), null);
+
+  const fake = makeFakeClient();
+  const server = await startWebServer({
+    client: fake.client,
+    password: 'secret-password',
+    guildId: '111',
+    port: 0,
+    host: '127.0.0.1',
+    quiet: true,
+  });
+  assert.ok(server);
+  try {
+    const { port } = server.address();
+    const health = await fetch(`http://127.0.0.1:${port}/api/health`);
+    assert.equal(health.status, 200);
+    assert.equal((await health.json()).online, true);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('startWebServer returns null instead of crashing when the port is already in use', async () => {
+  const blocker = await startWebServer({
+    client: makeFakeClient().client,
+    password: 'secret-password',
+    port: 0,
+    host: '127.0.0.1',
+    quiet: true,
+  });
+  assert.ok(blocker);
+  const { port } = blocker.address();
+  try {
+    const second = await startWebServer({
+      client: makeFakeClient().client,
+      password: 'secret-password',
+      port,
+      host: '127.0.0.1',
+      quiet: true,
+    });
+    assert.equal(second, null);
+  } finally {
+    await new Promise((resolve) => blocker.close(resolve));
+  }
+});
+
+test('server error responses do not expose stack traces', async () => {
+  await withServer(async ({ base }) => {
+    const { cookie } = await login(base);
+    const { res, data } = await postJson(base, '/api/send', cookie, 'not json');
+    assert.equal(res.status, 400);
+    assert.equal(data.error, 'Invalid JSON body.');
+  });
+});
