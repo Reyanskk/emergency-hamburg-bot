@@ -1,5 +1,7 @@
 # 🚨 Emergency Hamburg — Rank Chain Bot
 
+> **Fetch-only mode is ON by default right now.** All slash commands and bot features (promote/demote/infract, setup, applications, SSU, prefixes, auto reactions, web panel) are disabled and existing slash commands are cleared on startup; the bot only stays connected so the token can be used to fetch server channels/roles. Set `BOT_FETCH_ONLY=false` and restart to re-enable everything.
+
 A Discord bot for the **Emergency Hamburg** server that runs the staff rank chain:
 
 - `/promote` and `/demote` move a member one step along the chain and automatically give the matching **division role**. `/promote` posts a public log in **`#promotions`**; `/demote` posts in **`#infractions`**.
@@ -263,6 +265,7 @@ If a rank or division role is missing, `/setup run` lists it. Create it in **Ser
 | `DISCORD_TOKEN` | ✅ | Bot token from the Developer Portal |
 | `CLIENT_ID` | recommended | Application ID (warns if it does not match the logged-in bot) |
 | `GUILD_ID` | recommended | Server where slash commands are registered (instant); otherwise every server the bot is in |
+| `BOT_FETCH_ONLY` | optional | `true` by default right now: disables all slash commands and bot features and clears existing slash commands; only channel/role fetching with the token remains. Set `false` to re-enable commands and features |
 | `HIGH_RANK_ROLE_NAME` | optional | Division role name for High Rank Team (default `High Rank Team`) |
 | `ADMIN_DIVISION_ROLE_NAME` | optional | Division role name for Administration (default `Administration Division`) |
 | `MOD_DIVISION_ROLE_NAME` | optional | Division role name for Moderation (default `Moderation Division`) |

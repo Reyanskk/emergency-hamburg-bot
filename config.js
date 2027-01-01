@@ -146,6 +146,10 @@ const config = {
   token: envText('DISCORD_TOKEN'),
   clientId: envId('CLIENT_ID'),
   guildId: envId('GUILD_ID'),
+  // Fetch-only mode disables all slash commands and bot features (promote,
+  // demote, infract, applications, SSU, prefixes, auto reactions, panel).
+  // On by default for now; set BOT_FETCH_ONLY=false to re-enable everything.
+  fetchOnly: envBool('BOT_FETCH_ONLY', true),
   dataDir: envText('DATA_DIR') ? path.resolve(envText('DATA_DIR')) : path.join(__dirname, 'data'),
 
   colors: {

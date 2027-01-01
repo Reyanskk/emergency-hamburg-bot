@@ -38,6 +38,7 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
    | `DISCORD_TOKEN` | the bot token from the Developer Portal (**secret** — never commit it) |
    | `CLIENT_ID` | your Application ID |
    | `GUILD_ID` | your Emergency Hamburg server ID |
+   | `BOT_FETCH_ONLY` | `true` by default right now — disables all slash commands and bot features (commands are cleared on startup); set `false` to re-enable them |
    | `HIGH_RANK_ROLE_NAME` | optional — defaults to `High Rank Team` |
    | `ADMIN_DIVISION_ROLE_NAME` | optional — defaults to `Administration Division` |
    | `MOD_DIVISION_ROLE_NAME` | optional — defaults to `Moderation Division` |
@@ -122,7 +123,7 @@ The bot can also serve a small **password-protected website** that lets you send
 
 1. The console should show `Logged in as <bot name>`, `Bot presence: online — Watching Emergency Hamburg | /promote` (or your custom presence) and `Registered 12 slash commands in guild <GUILD_ID>`.
    If the web panel is configured, it should also show `Web panel listening on http://localhost:<WEB_PORT>`.
-2. Run `/version` in the server — it should show **v1.14.1**.
+2. Run `/version` in the server — it should show **v1.15.0** (after setting `BOT_FETCH_ONLY=false`; in fetch-only mode slash commands are cleared).
 3. Run `/setup run` (Manage Server). It should report:
    - rank roles linked (nothing created for ranks/divisions),
    - the six infraction roles **Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3** linked/created in red (`#DC2626`).

@@ -582,6 +582,30 @@ async function registerCommands(readyClient) {
   }
 }
 
+// Removes all slash commands (guild + global) when fetch-only mode is on.
+async function clearSlashCommands(readyClient) {
+  const appId = readyClient.user.id;
+  const guildIds = new Set();
+  if (config.guildId) guildIds.add(config.guildId);
+  for (const id of readyClient.guilds.cache.keys()) guildIds.add(id);
+
+  for (const guildId of guildIds) {
+    try {
+      await rest.put(Routes.applicationGuildCommands(appId, guildId), { body: [] });
+      console.log(`Cleared slash commands in guild ${guildId}.`);
+    } catch (error) {
+      console.warn(`Could not clear slash commands in guild ${guildId}:`, error.message || error);
+    }
+  }
+
+  try {
+    await rest.put(Routes.applicationCommands(appId), { body: [] });
+    console.log('Cleared global slash commands.');
+  } catch (error) {
+    console.warn('Could not clear global slash commands:', error.message || error);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // /setup
 // ---------------------------------------------------------------------------
@@ -2080,6 +2104,20 @@ async function start() {
       GatewayIntentBits.MessageContent,
     ],
   });
+
+  // Fetch-only mode: log in, clear every slash command, and stay idle. No
+  // commands, auto reactions, applications, SSU polls, prefixes or web panel.
+  if (config.fetchOnly) {
+    client.once(Events.ClientReady, async (readyClient) => {
+      console.log(`Logged in as ${readyClient.user.tag} (${readyClient.user.id})`);
+      console.log('Fetch-only mode: all bot commands and features are disabled.');
+      await clearSlashCommands(readyClient);
+    });
+    client.on(Events.Error, (error) => console.error('Client error:', error));
+    client.on(Events.Warn, (message) => console.warn('Client warning:', message));
+    await client.login(config.token);
+    return;
+  }
 
   prefixManager = createPrefixManager({
     client,
