@@ -208,6 +208,17 @@ const config = {
     enabled: envBool('RANK_PREFIX_ENABLED', true),
   },
 
+  // Bot presence: the status and "Watching ..." activity line.
+  presence: {
+    status: envText('BOT_STATUS', 'online'),
+    activityType: envText('BOT_ACTIVITY_TYPE', 'Watching'),
+    activityText: envText(
+      'BOT_ACTIVITY_TEXT',
+      envText('BOT_ACTIVITY_NAME', 'Emergency Hamburg | /promote'),
+    ),
+    activityUrl: envText('BOT_ACTIVITY_URL'),
+  },
+
   // Server Start Up (/ssu) session polls.
   ssu: {
     pollChannel: {

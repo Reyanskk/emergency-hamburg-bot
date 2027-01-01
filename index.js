@@ -8,7 +8,6 @@ const {
   Routes,
   SlashCommandBuilder,
   PermissionFlagsBits,
-  ActivityType,
   MessageFlags,
   version: discordJsVersion,
 } = require('discord.js');
@@ -27,6 +26,7 @@ const {
 } = require('./applications');
 const { createPrefixManager, RANK_PREFIXES } = require('./prefixes');
 const { parseSsuCustomId, createSsuManager } = require('./ssu');
+const { buildPresencePayload, describePresence } = require('./presence');
 const { startWebServer } = require('./web');
 const { version: BOT_VERSION } = require('./package.json');
 
@@ -2105,12 +2105,11 @@ async function start() {
 
   client.once(Events.ClientReady, async (readyClient) => {
     console.log(`Logged in as ${readyClient.user.tag} (${readyClient.user.id})`);
-    Promise.resolve(
-      readyClient.user.setPresence({
-        status: 'online',
-        activities: [{ type: ActivityType.Watching, name: 'Emergency Hamburg | /promote' }],
-      }),
-    ).catch((error) => console.warn('Could not set presence:', error.message));
+    const presence = buildPresencePayload(config.presence);
+    console.log(`Bot presence: ${describePresence(presence)}`);
+    Promise.resolve(readyClient.user.setPresence(presence)).catch((error) =>
+      console.warn('Could not set presence:', error.message),
+    );
 
     try {
       await registerCommands(readyClient);

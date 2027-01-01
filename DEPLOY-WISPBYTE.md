@@ -51,6 +51,10 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
    | `STAFF_APPLICATION_COOLDOWN_BYPASS` | optional — comma-separated usernames/IDs that skip the cooldown (`quinn.js` and `lostinher` are always exempt) |
    | `STAFF_TEAM_ROLE_ID` / `STAFF_TEAM_ROLE_NAME` | optional — staff role given on acceptance; default `Staff Team🛡️` (Trial Moderator + Moderation Division come from the rank chain) |
    | `STAFF_APPLICATION_TIMEOUT_MINUTES` | optional — inactivity timeout for abandoned applications; default `30` |
+   | `BOT_STATUS` | optional — bot status: `online` (default), `idle`, `dnd`, `invisible` |
+   | `BOT_ACTIVITY_TYPE` | optional — presence line type: `Watching` (default), `Playing`, `Listening`, `Competing`, `Streaming`, `Custom` |
+   | `BOT_ACTIVITY_TEXT` | optional — presence line text; default `Emergency Hamburg \| /promote` |
+   | `BOT_ACTIVITY_URL` | optional — Twitch/YouTube URL when `BOT_ACTIVITY_TYPE=Streaming` |
    | `RANK_PREFIX_ENABLED` | optional — set `false` to stop automatic `PREFIX | Name` nickname updates (default `true`); `/syncprefix` still works |
    | `SSU_POLL_CHANNEL_ID` / `SSU_POLL_CHANNEL_NAME` | optional — where `/ssu` posts Session Polls; default name `staff-sub-announcement` (matches `📣・staff-sub-announcement`) |
    | `SSU_START_CHANNEL_ID` / `SSU_START_CHANNEL_NAME` | optional — where the start message posts when the poll fills; default name `server-start-up` (matches `🎉・server-start-up`) |
@@ -117,9 +121,9 @@ The bot can also serve a small **password-protected website** that lets you send
 
 ## 5. Verify
 
-1. The console should show `Logged in as <bot name>` and `Registered 12 slash commands in guild <GUILD_ID>`.
+1. The console should show `Logged in as <bot name>`, `Bot presence: online — Watching Emergency Hamburg | /promote` (or your custom presence) and `Registered 12 slash commands in guild <GUILD_ID>`.
    If the web panel is configured, it should also show `Web panel listening on http://localhost:<WEB_PORT>`.
-2. Run `/version` in the server — it should show **v1.7.1**.
+2. Run `/version` in the server — it should show **v1.7.2**.
 3. Run `/setup run` (Manage Server). It should report:
    - rank roles linked (nothing created for ranks/divisions),
    - the six infraction roles **Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3** linked/created in red (`#DC2626`).

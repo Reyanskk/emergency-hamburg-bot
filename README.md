@@ -271,6 +271,10 @@ If a rank or division role is missing, `/setup run` lists it. Create it in **Ser
 | `STAFF_APPLICATION_COOLDOWN_BYPASS` | optional | Comma-separated usernames, display names or user IDs exempt from the cooldown. `quinn.js` and `lostinher` are always exempt |
 | `STAFF_TEAM_ROLE_ID` / `STAFF_TEAM_ROLE_NAME` | optional | Staff role given on acceptance; default name `Staff Team🛡️` (emoji/punctuation ignored when matching, so `Staff Team` also matches). Trial Moderator and Moderation Division come from the rank chain |
 | `STAFF_APPLICATION_TIMEOUT_MINUTES` | optional | Inactivity minutes before an abandoned application expires; default `30` |
+| `BOT_STATUS` | optional | Bot status: `online` (default), `idle`, `dnd`, `invisible` |
+| `BOT_ACTIVITY_TYPE` | optional | Presence line type: `Watching` (default), `Playing`, `Listening`, `Competing`, `Streaming` (needs `BOT_ACTIVITY_URL`), `Custom` |
+| `BOT_ACTIVITY_TEXT` | optional | Text shown in the presence line; default `Emergency Hamburg \| /promote` (also accepts `BOT_ACTIVITY_NAME`) |
+| `BOT_ACTIVITY_URL` | optional | Twitch/YouTube URL used when `BOT_ACTIVITY_TYPE=Streaming`; without it Streaming falls back to Playing |
 | `RANK_PREFIX_ENABLED` | optional | Set `false` to stop automatic nickname updates on accept/promote/demote/role changes (default `true`); `/syncprefix` still works |
 | `SSU_POLL_CHANNEL_ID` / `SSU_POLL_CHANNEL_NAME` | optional | Where `/ssu` posts Session Polls; default name `staff-sub-announcement` (matches `📣・staff-sub-announcement`) |
 | `SSU_START_CHANNEL_ID` / `SSU_START_CHANNEL_NAME` | optional | Where the start message is posted when the poll fills; default name `server-start-up` (matches `🎉・server-start-up`) |
@@ -312,6 +316,7 @@ npm test
 | `applications.js` | Staff application questions, panel, validation, channel permissions and `ApplicationManager` |
 | `prefixes.js` | Rank prefix table (`FND`, `HADM`, `SV`, `ASV`, …), nickname building/parsing and `PrefixManager` (`data/names.json`) |
 | `ssu.js` | Server Start Up poll embed/buttons, attendee tracking, full-poll pings and `SsuManager` (`data/ssu.json`) |
+| `presence.js` | Builds the bot status/activity line from `BOT_STATUS`, `BOT_ACTIVITY_TYPE`, `BOT_ACTIVITY_TEXT` and `BOT_ACTIVITY_URL` |
 | `web.js` | Web panel HTTP server, login sessions, rate limits, channel listing and message sending |
 | `public/` | Web panel front end (`index.html`, `app.js`, `styles.css`, `favicon.svg`) |
 | `store.js` | JSON persistence for `data/roles.json`, `data/applications.json`, `data/names.json` and `data/ssu.json` |
@@ -319,6 +324,7 @@ npm test
 | `tests/applications.test.js` | Staff application flow, validation, embed and permission tests (`node --test`) |
 | `tests/prefixes.test.js` | Rank prefix mapping, nickname parsing/building and sync tests (`node --test`) |
 | `tests/ssu.test.js` | SSU poll embed/button, attendee filling, pings, persistence and failure tests (`node --test`) |
+| `tests/presence.test.js` | Bot status/activity env parsing and presence payload tests (`node --test`) |
 | `tests/interactions.test.js` | Interaction reply payload tests (`node --test`) |
 | `tests/web.test.js` | Web panel helper and HTTP integration tests (`node --test`) |
 | `DEPLOY-WISPBYTE.md` | Hosting on the free Wispbyte server |
