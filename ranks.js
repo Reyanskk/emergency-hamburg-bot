@@ -81,12 +81,18 @@ function findRoleByName(guild, name) {
 }
 
 function resolveRole(guild, key, name, roleMap) {
+  // Prefer the role that currently has the configured name. Old saved IDs can
+  // point at a role that was renamed/reused when the server reorganized ranks
+  // (for example, a stale `supervisor` ID now belonging to Senior Supervisor).
+  const byName = findRoleByName(guild, name);
+  if (byName) return byName;
+  // Fall back to the saved ID so manually renamed roles keep working.
   const savedId = roleMap && roleMap[key];
   if (savedId) {
     const saved = guild.roles.cache.get(String(savedId));
     if (saved) return saved;
   }
-  return findRoleByName(guild, name);
+  return null;
 }
 
 // Resolves every rank and division role for a guild, using saved IDs first and
@@ -417,6 +423,7 @@ module.exports = {
   getSavedRoleId,
   normalizeRoleName,
   findRoleByName,
+  resolveRole,
   resolveGuildState,
   linkGuildRoles,
   currentRankIndex,

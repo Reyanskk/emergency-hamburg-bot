@@ -55,6 +55,28 @@ test('role matching ignores emoji, spacing and punctuation', () => {
   assert.equal(ranks.findRoleByName(guild, 'Strike 3'), null);
 });
 
+test('resolveRole prefers the live configured name over a stale saved role ID', () => {
+  const guild = makeGuild(['Senior Supervisor', 'Supervisor', 'Moderator']);
+  const byName = (g, name) => [...g.roles.cache.values()].find((role) => role.name === name);
+  const senior = byName(guild, 'Senior Supervisor');
+  const supervisor = byName(guild, 'Supervisor');
+  const moderator = byName(guild, 'Moderator');
+
+  // A saved mapping from before the rank reorg can point at the wrong role.
+  const staleMap = { supervisor: senior.id, seniorSupervisor: moderator.id };
+  assert.equal(ranks.resolveRole(guild, 'supervisor', 'Supervisor', staleMap).id, supervisor.id);
+  assert.equal(ranks.resolveRole(guild, 'seniorSupervisor', 'Senior Supervisor', staleMap).id, senior.id);
+
+  // If the role was manually renamed (no live role matches the configured name),
+  // the saved ID is still used.
+  const renamed = makeGuild(['Senior Supervisor', 'Supreme Supervisor']);
+  const supreme = [...renamed.roles.cache.values()].find((role) => role.name === 'Supreme Supervisor');
+  assert.equal(
+    ranks.resolveRole(renamed, 'supervisor', 'Supervisor', { supervisor: supreme.id }).id,
+    supreme.id,
+  );
+});
+
 test('live TRP roles resolve to the configured rank, team and acceptance roles', () => {
   const guild = makeGuild([
     'Founder',
