@@ -59,21 +59,21 @@ const web = {
 };
 
 // Team / division tiers, in the order they appear in the rank chain.
-// Ownership Team has no division role; the other three each have one role.
+// Each tier has its server team/division role, which /promote and /setup sync.
 const tiers = {
   ownership: {
     key: 'ownership',
     label: 'Ownership Team',
     emoji: '👑',
     color: 0xf59e0b,
-    roleName: null,
+    roleName: envText('OWNERSHIP_ROLE_NAME', 'Ownership'),
   },
   highRank: {
     key: 'highRank',
     label: 'High Rank Team',
     emoji: '🏆',
     color: 0x8b5cf6,
-    roleName: envText('HIGH_RANK_ROLE_NAME', 'High Rank Team'),
+    roleName: envText('HIGH_RANK_ROLE_NAME', 'High Rank'),
   },
   administration: {
     key: 'administration',
@@ -95,39 +95,32 @@ const tiers = {
 // /promote moves one step up this list; /demote moves one step down.
 // Members keep exactly one rank role; the matching tier role is assigned too.
 //
-// Role matching ignores case, spaces, punctuation and emoji, so the names
-// below match existing roles such as "Co-Owner ♛" or "Executive Director".
+// Role matching ignores case, spaces, punctuation and emoji, so the server's
+// actual role names below are matched even if emoji/casing changes later.
 const rankChain = [
   // 👑 Ownership Team
-  { key: 'owner', name: 'Owner ♛ ♛', tier: 'ownership' },
-  { key: 'coOwner', name: 'Co - Owner ♛', tier: 'ownership' },
-  { key: 'ownersAssistant', name: 'Owner’s Assistant ♛ ♛', tier: 'ownership' },
+  { key: 'owner', name: 'Owner', tier: 'ownership' },
+  { key: 'coOwner', name: 'Co Owner', tier: 'ownership' },
+  { key: 'ownersAssistant', name: 'Owner’s Assistant', tier: 'ownership' },
 
   // 🏆 High Rank Team
-  { key: 'executiveDirector', name: 'Executive Director 🛡️', tier: 'highRank' },
-  { key: 'director', name: 'Director 🛡️', tier: 'highRank' },
-  { key: 'deputyDirector', name: 'Deputy Director 🛡️', tier: 'highRank' },
-  { key: 'coo', name: 'Chief Operating Officer 🛡️', tier: 'highRank' },
-  { key: 'operationsManager', name: 'Operations Manager 🛡️', tier: 'highRank' },
-  { key: 'communityManager', name: 'Community Manager 🛡️', tier: 'highRank' },
-  { key: 'generalManager', name: 'General Manager 🛡️', tier: 'highRank' },
-  { key: 'manager', name: 'Manager 🛡️', tier: 'highRank' },
-  { key: 'assistantManager', name: 'Assistant Manager 🛡️', tier: 'highRank' },
-  { key: 'supervisor', name: 'Supervisor 🛡️', tier: 'highRank' },
-  { key: 'assistantSupervisor', name: 'Assistant Supervisor 🛡️', tier: 'highRank' },
+  { key: 'headOfStaff', name: 'Head Of Staff', tier: 'highRank' },
+  { key: 'manager', name: 'Manager', tier: 'highRank' },
+  { key: 'seniorSupervisor', name: 'Senior Supervisor', tier: 'highRank' },
+  { key: 'supervisor', name: 'Supervisor', tier: 'highRank' },
 
   // ⚜️ Administration Division
-  { key: 'headAdministrator', name: 'Head Administrator 🛡️', tier: 'administration' },
-  { key: 'leadAdministrator', name: 'Lead Administrator 🛡️', tier: 'administration' },
-  { key: 'administrator', name: 'Administrator 🛡️', tier: 'administration' },
-  { key: 'juniorAdministrator', name: 'Junior Administrator 🛡️', tier: 'administration' },
+  { key: 'headAdministrator', name: 'Head Administrator', tier: 'administration' },
+  { key: 'leadAdministrator', name: 'Lead Administrator', tier: 'administration' },
+  { key: 'administrator', name: 'Administrator', tier: 'administration' },
+  { key: 'juniorAdministrator', name: 'Junior Administrator', tier: 'administration' },
 
   // 🛡️ Moderation Division
-  { key: 'headModerator', name: 'Head Moderator 🛡️', tier: 'moderation' },
-  { key: 'leadModerator', name: 'Lead Moderator 🛡️', tier: 'moderation' },
-  { key: 'seniorModerator', name: 'Senior Moderator 🛡️', tier: 'moderation' },
-  { key: 'juniorModerator', name: 'Junior Moderator 🛡️', tier: 'moderation' },
-  { key: 'trialModerator', name: 'Trial Moderator 🛡️', tier: 'moderation' },
+  { key: 'headModerator', name: 'Head Moderator', tier: 'moderation' },
+  { key: 'leadModerator', name: 'Lead Moderator', tier: 'moderation' },
+  { key: 'moderator', name: 'Moderator', tier: 'moderation' },
+  { key: 'juniorModerator', name: 'Junior Moderator', tier: 'moderation' },
+  { key: 'trialModerator', name: 'Trial Moderator', tier: 'moderation' },
 ];
 
 // Staff infractions, from first (lowest) to last (highest). /infract gives the
@@ -148,8 +141,9 @@ const config = {
   guildId: envId('GUILD_ID'),
   // Fetch-only mode disables all slash commands and bot features (promote,
   // demote, infract, applications, SSU, prefixes, auto reactions, panel).
-  // On by default for now; set BOT_FETCH_ONLY=false to re-enable everything.
-  fetchOnly: envBool('BOT_FETCH_ONLY', true),
+  // Off by default so commands and features are enabled; set
+  // BOT_FETCH_ONLY=true to temporarily disable them.
+  fetchOnly: envBool('BOT_FETCH_ONLY', false),
   dataDir: envText('DATA_DIR') ? path.resolve(envText('DATA_DIR')) : path.join(__dirname, 'data'),
 
   colors: {
@@ -164,32 +158,31 @@ const config = {
   // Name matching ignores #, case, spaces, emoji and punctuation.
   channels: {
     promotions: {
-      id: envId('PROMOTIONS_CHANNEL_ID'),
+      id: envId('PROMOTIONS_CHANNEL_ID') || '1581209360569208832',
       name: envText('PROMOTIONS_CHANNEL_NAME', 'promotions'),
     },
     infractions: {
-      id: envId('INFRACTIONS_CHANNEL_ID'),
+      id: envId('INFRACTIONS_CHANNEL_ID') || '1581207782491955230',
       name: envText('INFRACTIONS_CHANNEL_NAME', 'infractions'),
     },
     // Where completed staff applications are posted for Ownership to review.
-    // Falls back to the common `applications-submissions` name when the
-    // configured/default `staff-applications` channel does not exist.
+    // Matches `⌈📋⌋-applications-submissions`; falls back to legacy names.
     staffApplications: {
-      id: envId('STAFF_APPLICATION_CHANNEL_ID'),
-      name: envText('STAFF_APPLICATION_CHANNEL_NAME', 'staff-applications'),
-      fallbackNames: ['staff-applications', 'applications-submissions', 'application-submissions'],
+      id: envId('STAFF_APPLICATION_CHANNEL_ID') || '1582010011134066768',
+      name: envText('STAFF_APPLICATION_CHANNEL_NAME', 'applications-submissions'),
+      fallbackNames: ['applications-submissions', 'staff-applications', 'application-submissions'],
     },
-    // Channel containing the public "Apply Now" panel message. Falls back to
-    // the `staff-application` panel channel when `become-staff` is absent.
+    // Channel containing the public "Apply Now" panel message. Matches
+    // `「📄」application`; falls back to legacy names.
     becomeStaff: {
-      id: envId('BECOME_STAFF_CHANNEL_ID'),
-      name: envText('BECOME_STAFF_CHANNEL_NAME', 'become-staff'),
-      fallbackNames: ['become-staff', 'staff-application', 'staff-applications'],
+      id: envId('BECOME_STAFF_CHANNEL_ID') || '1581598511479128154',
+      name: envText('BECOME_STAFF_CHANNEL_NAME', 'application'),
+      fallbackNames: ['application', 'become-staff', 'staff-application'],
     },
   },
 
   // Staff application settings. Applicant channels are created under
-  // STAFF_APPLICATION_CATEGORY_ID (defaults to the become-staff category).
+  // STAFF_APPLICATION_CATEGORY_ID (defaults to the application channel's category).
   applications: {
     categoryId: envId('STAFF_APPLICATION_CATEGORY_ID'),
     cooldownHours: applicationCooldownHours,
@@ -201,13 +194,15 @@ const config = {
     // Trial Moderator rank and Moderation Division roles from the chain).
     staffTeamRoleId: envId('STAFF_TEAM_ROLE_ID'),
     staffTeamRoleName: envText('STAFF_TEAM_ROLE_NAME', 'Staff Team🛡️'),
+    supportTeamRoleId: envId('SUPPORT_TEAM_ROLE_ID'),
+    supportTeamRoleName: envText('SUPPORT_TEAM_ROLE_NAME', 'Support Team'),
   },
 
   tiers,
   rankChain,
   infractions,
 
-  // Extra roles (besides Ownership Team ranks and High Rank Team) that may
+  // Extra roles (besides Ownership ranks/role and High Rank role) that may
   // use /promote and /demote. Comma-separated role names in MANAGER_ROLE_NAMES.
   managerRoleNames: envList('MANAGER_ROLE_NAMES'),
 
@@ -262,14 +257,14 @@ const config = {
   // Server Start Up (/ssu) session polls.
   ssu: {
     pollChannel: {
-      id: envId('SSU_POLL_CHANNEL_ID'),
+      id: envId('SSU_POLL_CHANNEL_ID') || '1581190046437081162',
       name: envText('SSU_POLL_CHANNEL_NAME', 'staff-sub-announcement'),
     },
     startChannel: {
-      id: envId('SSU_START_CHANNEL_ID'),
+      id: envId('SSU_START_CHANNEL_ID') || '1581699873588387901',
       name: envText('SSU_START_CHANNEL_NAME', 'server-start-up'),
     },
-    pingRoleId: envId('SSU_PING_ROLE_ID'),
+    pingRoleId: envId('SSU_PING_ROLE_ID') || '1588507500834197617',
     pingRoleName: envText('SSU_PING_ROLE_NAME', 'SSU Ping'),
     // Extra role names (besides staff ranks / Staff Team) allowed to host an SSU.
     hostRoleNames: envList('SSU_HOST_ROLE_NAMES'),

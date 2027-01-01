@@ -25,6 +25,9 @@ test('normalizeChannelName ignores #, case, emoji and punctuation', () => {
   assert.equal(normalizeChannelName('📢・promotions'), 'promotions');
   assert.equal(normalizeChannelName('#infractions'), 'infractions');
   assert.equal(normalizeChannelName('staff-infractions'), 'staffinfractions');
+  assert.equal(normalizeChannelName('「📄」application'), 'application');
+  assert.equal(normalizeChannelName('⌈📋⌋-applications-submissions'), 'applicationssubmissions');
+  assert.equal(normalizeChannelName('「📈」promotions'), 'promotions');
 });
 
 test('findLogChannel matches by name ignoring decorations and case', () => {
@@ -51,37 +54,52 @@ test('findLogChannel prefers a configured channel ID over the name', () => {
   assert.equal(findLogChannel(guild, { id: '99', name: 'promotions' }).id, '10');
 });
 
-test('findLogChannel falls back to alias names when the preferred channel is missing', () => {
-  // Real server channel names: the panel lives in `staff-application` and
-  // finished applications in `applications-submissions`.
+test('findLogChannel matches the live decorated channel names and falls back to aliases', () => {
   const guild = fakeGuild([
-    fakeChannel('1', '⌈👮‍♂️⌋-staff-application'),
+    fakeChannel('1', '「📄」application'),
     fakeChannel('2', '⌈📋⌋-applications-submissions'),
-    fakeChannel('3', 'general'),
+    fakeChannel('3', '「📈」promotions'),
+    fakeChannel('4', '「📉」infractions'),
+    fakeChannel('5', 'general'),
   ]);
 
-  const submissions = findLogChannel(guild, {
-    id: '',
-    name: 'staff-applications',
-    fallbackNames: ['staff-applications', 'applications-submissions', 'application-submissions'],
-  });
-  assert.equal(submissions.id, '2');
+  assert.equal(
+    findLogChannel(guild, {
+      id: '',
+      name: 'application',
+      fallbackNames: ['application', 'become-staff', 'staff-application'],
+    }).id,
+    '1',
+  );
+  assert.equal(
+    findLogChannel(guild, {
+      id: '',
+      name: 'applications-submissions',
+      fallbackNames: ['applications-submissions', 'staff-applications', 'application-submissions'],
+    }).id,
+    '2',
+  );
+  assert.equal(findLogChannel(guild, { id: '', name: 'promotions' }).id, '3');
+  assert.equal(findLogChannel(guild, { id: '', name: 'infractions' }).id, '4');
 
-  const panel = findLogChannel(guild, {
-    id: '',
-    name: 'become-staff',
-    fallbackNames: ['become-staff', 'staff-application', 'staff-applications'],
-  });
-  assert.equal(panel.id, '1');
+  // Legacy names still work when the live channel is renamed.
+  assert.equal(
+    findLogChannel(guild, {
+      id: '',
+      name: 'staff-applications',
+      fallbackNames: ['staff-applications', 'applications-submissions', 'application-submissions'],
+    }).id,
+    '2',
+  );
 
   // A configured ID still wins over any fallback name.
   assert.equal(
     findLogChannel(guild, {
-      id: '3',
-      name: 'become-staff',
-      fallbackNames: ['staff-application'],
+      id: '5',
+      name: 'application',
+      fallbackNames: ['become-staff'],
     }).id,
-    '3',
+    '5',
   );
 });
 

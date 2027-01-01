@@ -14,33 +14,26 @@ const RANK_PREFIXES = {
   owner: 'OWN',
   coOwner: 'CO',
   ownersAssistant: 'OA',
-  executiveDirector: 'ED',
-  director: 'DIR',
-  deputyDirector: 'DDIR',
-  coo: 'COO',
-  operationsManager: 'OM',
-  communityManager: 'CM',
-  generalManager: 'GM',
+  headOfStaff: 'HOS',
   manager: 'MGR',
-  assistantManager: 'AM',
+  seniorSupervisor: 'SSV',
   supervisor: 'SV',
-  assistantSupervisor: 'ASV',
   headAdministrator: 'HADM',
   leadAdministrator: 'LADM',
   administrator: 'ADM',
   juniorAdministrator: 'JADM',
   headModerator: 'HMOD',
   leadModerator: 'LMOD',
-  seniorModerator: 'SMOD',
+  moderator: 'MOD',
   juniorModerator: 'JMOD',
   trialModerator: 'TMOD',
 };
 
-// Founder / Co-Founder sit above Owner in the server but are not part of the
+// Founder / Co Founder sit above Owner in the server but are not part of the
 // /promote chain, so they are matched by role name only.
 const EXTRA_PREFIX_RANKS = [
   { key: 'founder', name: 'Founder', prefix: 'FND' },
-  { key: 'coFounder', name: 'Co-Founder', prefix: 'CFD' },
+  { key: 'coFounder', name: 'Co Founder', prefix: 'CFD' },
 ];
 
 const ORDERED_PREFIXES = [

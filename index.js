@@ -152,11 +152,13 @@ function canUseSetup(member, guild) {
 }
 
 // Staff applications are reviewed by Ownership: the server owner, members with
-// Manage Server, or members holding an Ownership Team rank.
+// Manage Server, or members holding an Ownership rank or the Ownership role.
 function canReviewApplications(member, guild) {
   if (!member || !guild) return false;
   if (canUseSetup(member, guild)) return true;
   const state = ranks.resolveGuildState(guild);
+  const ownershipRoleId = state.tiers?.ownership?.roleId;
+  if (ownershipRoleId && member.roles?.cache?.has(ownershipRoleId)) return true;
   return state.chain.some(
     (entry) =>
       entry.tier === 'ownership' && entry.roleId && member.roles?.cache?.has(entry.roleId),
@@ -194,11 +196,12 @@ function canManageRanks(member, guild, state) {
 
   const held = (roleId) => Boolean(roleId && member.roles?.cache?.has(roleId));
 
-  // Ownership Team ranks are managers.
+  // Ownership ranks (or the Ownership role) are managers.
+  if (held(state.tiers.ownership?.roleId)) return true;
   if (state.chain.some((entry) => entry.tier === 'ownership' && held(entry.roleId))) {
     return true;
   }
-  // High Rank Team role (or any individual High Rank Team rank) is a manager.
+  // High Rank role (or any individual High Rank rank) is a manager.
   if (held(state.tiers.highRank?.roleId)) return true;
   if (state.chain.some((entry) => entry.tier === 'highRank' && held(entry.roleId))) {
     return true;
@@ -245,18 +248,18 @@ function buildHelpEmbed() {
         name: 'Who can promote / demote?',
         value: [
           '• The server owner and members with **Manage Roles**',
-          '• Members holding an **Ownership Team** rank or **High Rank Team** role',
+          '• Members holding an **Ownership** rank/role or the **High Rank** role',
           '• You can only manage members below your highest role, and you cannot grant a rank at or above your own highest role.',
-          '• Ownership Team ranks can only be changed by the server owner.',
+          '• Ownership ranks can only be changed by the server owner.',
         ].join('\n'),
       },
       {
         name: 'Division & infraction roles',
         value: [
-          '🏆 High Rank Team ranks → **High Rank Team**',
+          '👑 Ownership ranks → **Ownership**',
+          '🏆 High Rank ranks → **High Rank**',
           '⚜️ Administration ranks → **Administration Division**',
           '🛡️ Moderation ranks → **Moderation Division**',
-          '👑 Ownership Team ranks have no division role.',
           '🚩 Infractions: Warning 1 → Warning 2 → Warning 3 → Strike 1 → Strike 2 → Strike 3 (all red, one per member).',
           '📣 `/promote` posts in the **promotions** channel · `/demote` posts in the **infractions** channel · `/infract` replies privately only.',
         ].join('\n'),
@@ -264,16 +267,16 @@ function buildHelpEmbed() {
       {
         name: 'Staff applications',
         value: [
-          '`/apply setup` — post the **Apply Now** panel in the become-staff channel *(Manage Server)*',
+          '`/apply setup` — post the **Apply Now** panel in the **application** channel *(Manage Server)*',
           '`/apply cancel` — cancel your open staff application',
-          'Click **Apply Now** to answer 10 questions in a private channel. Completed applications are posted to the staff applications channel.',
-          'Ownership reviews each post with ✅ **Accept** / ❌ **Deny**. Accept gives **Staff Team🛡️**, **Trial Moderator 🛡️** and **Moderation Division**; Deny asks for an optional reason and DMs the applicant.',
+          'Click **Apply Now** to answer 10 questions in a private channel. Completed applications are posted in **applications-submissions**.',
+          'Ownership reviews each post with ✅ **Accept** / ❌ **Deny**. Accept gives **Staff Team**, **Support Team**, **Trial Moderator** and **Moderation Division**; Deny asks for an optional reason and DMs the applicant.',
         ].join('\n'),
       },
       {
         name: 'Rank prefixes',
         value: [
-          'Rank holders get a nickname like `TMOD | Name`, `ADM | Name`, `SV | Name`, `ASV | Name`, `FND | Name`, `CFD | Name`.',
+          'Rank holders get a nickname like `TMOD | Name`, `ADM | Name`, `SV | Name`, `SSV | Name`, `HOS | Name`, `FND | Name`, `CFD | Name`.',
           'Updated automatically on Accept, `/promote`, `/demote` and manual rank-role changes. `/syncprefix` backfills everyone (or one member).',
         ].join('\n'),
       },
@@ -504,7 +507,7 @@ const commands = [
     .addSubcommand((sub) =>
       sub
         .setName('setup')
-        .setDescription('Post the staff application panel in the become-staff channel'),
+        .setDescription('Post the staff application panel in the application channel'),
     )
     .addSubcommand((sub) =>
       sub.setName('cancel').setDescription('Cancel your open staff application'),
@@ -908,7 +911,7 @@ async function handleSetupStatus(interaction, guild) {
         `**My highest role:** ${myRole ? `<@&${myRole.id}>` : 'unknown'} (position ${myRole?.position ?? '?'})`,
         `**Ranks linked:** ${linkedCount}/${state.chain.length}`,
         `**Infraction roles ready:** ${infractionsReady}/${infractions.length}`,
-        '**Can promote/demote/infract:** server owner, Manage Roles, Ownership Team ranks, High Rank Team, and any role in `MANAGER_ROLE_NAMES`' +
+        '**Can promote/demote/infract:** server owner, Manage Roles, Ownership ranks/role, High Rank role, and any role in `MANAGER_ROLE_NAMES`' +
           (config.managerRoleNames.length ? ` (${config.managerRoleNames.join(', ')})` : ''),
         ...warnings.map((warning) => `⚠️ ${warning}`),
       ].join('\n'),
@@ -1326,7 +1329,7 @@ async function handlePromoteDemote(interaction, direction) {
     await replyEdit(
       interaction,
       errorEmbed(
-        `You cannot ${verb} members. You need **Manage Roles**, an **Ownership Team** rank, or the **High Rank Team** role.`,
+        `You cannot ${verb} members. You need **Manage Roles**, an **Ownership** rank/role, or the **High Rank** role.`,
       ),
     );
     return;
@@ -1374,13 +1377,13 @@ async function handlePromoteDemote(interaction, direction) {
     return;
   }
 
-  // Ownership Team changes are reserved for the actual server owner.
+  // Ownership rank changes are reserved for the actual server owner.
   const touchesOwnership =
     change.currentRank?.tier === 'ownership' || change.targetRank?.tier === 'ownership';
   if (touchesOwnership && actor.id !== guild.ownerId) {
     await replyEdit(
       interaction,
-      errorEmbed('Only the server owner can change **Ownership Team** ranks.'),
+      errorEmbed('Only the server owner can change **Ownership** ranks.'),
     );
     return;
   }
@@ -1589,7 +1592,7 @@ async function handleInfract(interaction) {
     await replyEdit(
       interaction,
       errorEmbed(
-        'You cannot infract members. You need **Manage Roles**, an **Ownership Team** rank, or the **High Rank Team** role.',
+        'You cannot infract members. You need **Manage Roles**, an **Ownership** rank/role, or the **High Rank** role.',
       ),
     );
     return;
@@ -1856,7 +1859,7 @@ async function loadReviewContext(interaction, { userId, messageId }) {
     await replyPrivate(
       interaction,
       errorEmbed(
-        'Only Ownership (server owner, Manage Server, or an Ownership Team rank) can review applications.',
+        'Only Ownership (server owner, Manage Server, an Ownership rank, or the Ownership role) can review applications.',
       ),
     );
     return null;

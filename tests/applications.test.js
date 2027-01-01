@@ -119,6 +119,7 @@ function makeHarness(overrides = {}) {
   makeRole('201', 'Trial Moderator 🛡️', 40);
   makeRole('202', 'Moderation Division', 38);
   makeRole('203', 'Staff Team🛡️', 37);
+  makeRole('204', 'Support Team', 36);
 
   const memberCache = new Map();
   const roleAddCalls = [];
@@ -842,7 +843,7 @@ test('submitApplication adds Accept/Deny buttons and tracks a pending review', a
   assert.equal(review.userTag, 'lostinher#0001');
 });
 
-test('accept gives Staff Team, Trial Moderator and Moderation Division, updates the post and does not DM', async () => {
+test('accept gives Staff Team, Support Team, Trial Moderator and Moderation Division, updates the post and does not DM', async () => {
   const harness = makeHarness();
   const { manager, guild, dmUsers, applicantMember, roleAddCalls } = harness;
   const { message } = await submitFullApplication(harness);
@@ -860,17 +861,17 @@ test('accept gives Staff Team, Trial Moderator and Moderation Division, updates 
   assert.equal(result.review.decidedBy, '900');
   assert.equal(result.review.decidedAt, harness.clock.now);
 
-  // Staff Team🛡️ (203), Trial Moderator 🛡️ (201), Moderation Division (202).
-  assert.equal(result.addedRoles, 3);
+  // Staff Team🛡️ (203), Support Team (204), Trial Moderator 🛡️ (201), Moderation Division (202).
+  assert.equal(result.addedRoles, 4);
   assert.deepEqual(
     result.grantedRoles.map((role) => role.id).sort(),
-    ['201', '202', '203'],
+    ['201', '202', '203', '204'],
   );
   assert.equal(roleAddCalls.length, 1);
   assert.equal(roleAddCalls[0].memberId, '42');
-  assert.deepEqual(roleAddCalls[0].ids.slice().sort(), ['201', '202', '203']);
+  assert.deepEqual(roleAddCalls[0].ids.slice().sort(), ['201', '202', '203', '204']);
   assert.match(roleAddCalls[0].reason, /Staff application accepted/);
-  for (const roleId of ['201', '202', '203']) {
+  for (const roleId of ['201', '202', '203', '204']) {
     assert.equal(applicantMember.roleSet.has(roleId), true);
   }
 
@@ -1142,8 +1143,8 @@ test('accept only adds the accept roles the applicant does not already have', as
     reviewerId: '900',
   });
   assert.equal(result.ok, true);
-  assert.equal(result.addedRoles, 2);
-  assert.deepEqual(roleAddCalls[0].ids.slice().sort(), ['202', '203']);
+  assert.equal(result.addedRoles, 3);
+  assert.deepEqual(roleAddCalls[0].ids.slice().sort(), ['202', '203', '204']);
   assert.equal(roleAddCalls[0].ids.includes('201'), false);
 });
 

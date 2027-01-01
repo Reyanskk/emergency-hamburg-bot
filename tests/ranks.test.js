@@ -8,6 +8,7 @@ const ranks = require('../ranks');
 
 const ROLE_NAMES = [
   ...config.rankChain.map((rank) => rank.name),
+  config.tiers.ownership.roleName,
   config.tiers.highRank.roleName,
   config.tiers.administration.roleName,
   config.tiers.moderation.roleName,
@@ -54,10 +55,65 @@ test('role matching ignores emoji, spacing and punctuation', () => {
   assert.equal(ranks.findRoleByName(guild, 'Strike 3'), null);
 });
 
+test('live TRP roles resolve to the configured rank, team and acceptance roles', () => {
+  const guild = makeGuild([
+    'Founder',
+    'Co Founder',
+    'Owner',
+    'Co Owner',
+    'Owner’s Assistant',
+    'Ownership',
+    'Head Of Staff',
+    'Manager',
+    'Senior Supervisor',
+    'Supervisor',
+    'High Rank',
+    'Head Administrator',
+    'Lead Administrator',
+    'Administrator',
+    'Junior Administrator',
+    'Administration Division',
+    'Head Moderator',
+    'Lead Moderator',
+    'Moderator',
+    'Junior Moderator',
+    'Trial Moderator',
+    'Moderation Division',
+    'Support Team',
+    'Staff Team',
+    'SSU Ping',
+    'Warning 1',
+    'Warning 2',
+    'Warning 3',
+    'Strike 1',
+    'Strike 2',
+    'Strike 3',
+  ]);
+
+  const state = ranks.resolveGuildState(guild);
+  assert.equal(state.chain.every((entry) => entry.roleId !== null), true);
+  assert.equal(state.tiers.ownership.roleId !== null, true);
+  assert.equal(state.tiers.highRank.roleId !== null, true);
+  assert.equal(state.tiers.administration.roleId !== null, true);
+  assert.equal(state.tiers.moderation.roleId !== null, true);
+  assert.equal(state.infractions.every((entry) => entry.roleId !== null), true);
+
+  assert.equal(ranks.findRoleByName(guild, config.applications.staffTeamRoleName).name, 'Staff Team');
+  assert.equal(ranks.findRoleByName(guild, config.applications.supportTeamRoleName).name, 'Support Team');
+  assert.equal(ranks.findRoleByName(guild, config.ssu.pingRoleName).name, 'SSU Ping');
+  assert.equal(ranks.findRoleByName(guild, 'Trial Moderator 🛡️').name, 'Trial Moderator');
+});
+
 test('rank chain and infraction ladder follow the requested order', () => {
-  assert.equal(config.rankChain.length, 23);
-  assert.equal(config.rankChain[0].name, 'Owner ♛ ♛');
-  assert.equal(config.rankChain[config.rankChain.length - 1].name, 'Trial Moderator 🛡️');
+  assert.equal(config.rankChain.length, 16);
+  assert.equal(config.rankChain[0].name, 'Owner');
+  assert.equal(config.rankChain[config.rankChain.length - 1].name, 'Trial Moderator');
+  assert.deepEqual(
+    config.rankChain.slice(3, 7).map((entry) => entry.name),
+    ['Head Of Staff', 'Manager', 'Senior Supervisor', 'Supervisor'],
+  );
+  assert.equal(config.tiers.ownership.roleName, 'Ownership');
+  assert.equal(config.tiers.highRank.roleName, 'High Rank');
   assert.deepEqual(
     config.infractions.map((entry) => entry.name),
     ['Warning 1', 'Warning 2', 'Warning 3', 'Strike 1', 'Strike 2', 'Strike 3'],
@@ -69,7 +125,7 @@ test('resolveGuildState links existing rank, division and infraction roles', () 
   const state = ranks.resolveGuildState(guild);
 
   assert.equal(state.chain.every((entry) => entry.roleId), true);
-  assert.equal(state.tiers.ownership.roleId, null);
+  assert.equal(state.tiers.ownership.roleId !== null, true);
   assert.equal(state.tiers.highRank.roleId !== null, true);
   assert.equal(state.tiers.administration.roleId !== null, true);
   assert.equal(state.tiers.moderation.roleId !== null, true);
@@ -82,7 +138,7 @@ test('promote from no rank starts at the lowest rank with the Moderation Divisio
 
   assert.equal(result.ok, true);
   assert.equal(result.currentRank, null);
-  assert.equal(result.targetRank.name, 'Trial Moderator 🛡️');
+  assert.equal(result.targetRank.name, 'Trial Moderator');
   assert.deepEqual(result.addRankRoleIds, [roleIdOf(state, 'Trial Moderator 🛡️')]);
   assert.deepEqual(result.addGroupRoleIds, [tierRoleId(state, 'moderation')]);
   assert.equal(result.removeRoleIds.length, 0);
@@ -97,7 +153,7 @@ test('promote moves one step up and keeps the matching division role', () => {
     'promote',
   );
   assert.equal(trialToJunior.ok, true);
-  assert.equal(trialToJunior.targetRank.name, 'Junior Moderator 🛡️');
+  assert.equal(trialToJunior.targetRank.name, 'Junior Moderator');
   assert.deepEqual(trialToJunior.addRoleIds, [roleIdOf(state, 'Junior Moderator 🛡️')]);
   assert.deepEqual(trialToJunior.removeRoleIds, [roleIdOf(state, 'Trial Moderator 🛡️')]);
 
@@ -107,7 +163,7 @@ test('promote moves one step up and keeps the matching division role', () => {
     'promote',
   );
   assert.equal(headModToJuniorAdmin.ok, true);
-  assert.equal(headModToJuniorAdmin.targetRank.name, 'Junior Administrator 🛡️');
+  assert.equal(headModToJuniorAdmin.targetRank.name, 'Junior Administrator');
   assert.deepEqual(headModToJuniorAdmin.addGroupRoleIds, [tierRoleId(state, 'administration')]);
   assert.deepEqual(headModToJuniorAdmin.removeGroupRoleIds, [tierRoleId(state, 'moderation')]);
 
@@ -116,51 +172,67 @@ test('promote moves one step up and keeps the matching division role', () => {
     [roleIdOf(state, 'Head Administrator 🛡️'), tierRoleId(state, 'administration')],
     'promote',
   );
-  assert.equal(headAdminToHighRank.targetRank.name, 'Assistant Supervisor 🛡️');
+  assert.equal(headAdminToHighRank.targetRank.name, 'Supervisor');
   assert.deepEqual(headAdminToHighRank.addGroupRoleIds, [tierRoleId(state, 'highRank')]);
   assert.deepEqual(headAdminToHighRank.removeGroupRoleIds, [tierRoleId(state, 'administration')]);
 });
 
-test('demoting from Ownership Team to High Rank Team adds the High Rank Team role', () => {
+test('demoting from Ownership Team to High Rank Team swaps Ownership for High Rank', () => {
   const state = ranks.resolveGuildState(makeGuild());
   const result = ranks.computeRankChange(
     state,
-    [roleIdOf(state, 'Owner’s Assistant ♛ ♛')],
+    [roleIdOf(state, 'Owner’s Assistant'), tierRoleId(state, 'ownership')],
     'demote',
   );
 
   assert.equal(result.ok, true);
-  assert.equal(result.targetRank.name, 'Executive Director 🛡️');
+  assert.equal(result.targetRank.name, 'Head Of Staff');
   assert.deepEqual(result.addGroupRoleIds, [tierRoleId(state, 'highRank')]);
-  assert.deepEqual(result.removeGroupRoleIds, []);
+  assert.deepEqual(result.removeGroupRoleIds, [tierRoleId(state, 'ownership')]);
 });
 
-test('promoting through High Rank Team adds the High Rank Team role and keeps it', () => {
+test('promoting through High Rank adds the High Rank role and keeps it', () => {
   const state = ranks.resolveGuildState(makeGuild());
-  const supToManager = ranks.computeRankChange(
-    state,
-    [roleIdOf(state, 'Supervisor 🛡️'), tierRoleId(state, 'highRank')],
-    'promote',
-  );
-
-  assert.equal(supToManager.ok, true);
-  assert.equal(supToManager.targetRank.name, 'Assistant Manager 🛡️');
-  assert.deepEqual(supToManager.addGroupRoleIds, []);
-  assert.deepEqual(supToManager.removeGroupRoleIds, []);
+  for (const [from, to] of [
+    ['Supervisor 🛡️', 'Senior Supervisor'],
+    ['Senior Supervisor', 'Manager'],
+    ['Manager', 'Head Of Staff'],
+  ]) {
+    const step = ranks.computeRankChange(
+      state,
+      [roleIdOf(state, from), tierRoleId(state, 'highRank')],
+      'promote',
+    );
+    assert.equal(step.ok, true);
+    assert.equal(step.targetRank.name, to);
+    assert.deepEqual(step.addGroupRoleIds, []);
+    assert.deepEqual(step.removeGroupRoleIds, []);
+  }
 
   const adminToHighRank = ranks.computeRankChange(
     state,
     [roleIdOf(state, 'Head Administrator 🛡️'), tierRoleId(state, 'administration')],
     'promote',
   );
-  assert.equal(adminToHighRank.targetRank.name, 'Assistant Supervisor 🛡️');
+  assert.equal(adminToHighRank.targetRank.name, 'Supervisor');
   assert.deepEqual(adminToHighRank.addGroupRoleIds, [tierRoleId(state, 'highRank')]);
   assert.deepEqual(adminToHighRank.removeGroupRoleIds, [tierRoleId(state, 'administration')]);
+
+  const highRankToOwnership = ranks.computeRankChange(
+    state,
+    [roleIdOf(state, 'Head Of Staff'), tierRoleId(state, 'highRank')],
+    'promote',
+  );
+  // Head Of Staff is the top High Rank role; promoting moves into Ownership.
+  assert.equal(highRankToOwnership.ok, true);
+  assert.equal(highRankToOwnership.targetRank.name, 'Owner’s Assistant');
+  assert.deepEqual(highRankToOwnership.addGroupRoleIds, [tierRoleId(state, 'ownership')]);
+  assert.deepEqual(highRankToOwnership.removeGroupRoleIds, [tierRoleId(state, 'highRank')]);
 });
 
 test('promoting the highest rank is rejected', () => {
   const state = ranks.resolveGuildState(makeGuild());
-  const result = ranks.computeRankChange(state, [roleIdOf(state, 'Owner ♛ ♛')], 'promote');
+  const result = ranks.computeRankChange(state, [roleIdOf(state, 'Owner')], 'promote');
 
   assert.equal(result.ok, false);
   assert.equal(result.code, 'highest_rank');
@@ -189,16 +261,16 @@ test('demoting a member with no rank is rejected', () => {
   assert.equal(result.code, 'no_rank');
 });
 
-test('demote crosses from High Rank Team into Administration Division', () => {
+test('demote crosses from High Rank into Administration Division', () => {
   const state = ranks.resolveGuildState(makeGuild());
   const result = ranks.computeRankChange(
     state,
-    [roleIdOf(state, 'Assistant Supervisor 🛡️'), tierRoleId(state, 'highRank')],
+    [roleIdOf(state, 'Supervisor 🛡️'), tierRoleId(state, 'highRank')],
     'demote',
   );
 
   assert.equal(result.ok, true);
-  assert.equal(result.targetRank.name, 'Head Administrator 🛡️');
+  assert.equal(result.targetRank.name, 'Head Administrator');
   assert.deepEqual(result.addGroupRoleIds, [tierRoleId(state, 'administration')]);
   assert.deepEqual(result.removeGroupRoleIds, [tierRoleId(state, 'highRank')]);
 });
@@ -214,8 +286,8 @@ test('stale extra rank roles are removed and the highest held rank is used', () 
   const result = ranks.computeRankChange(state, held, 'promote');
 
   assert.equal(result.ok, true);
-  assert.equal(result.currentRank.name, 'Manager 🛡️');
-  assert.equal(result.targetRank.name, 'General Manager 🛡️');
+  assert.equal(result.currentRank.name, 'Manager');
+  assert.equal(result.targetRank.name, 'Head Of Staff');
   assert.equal(result.removeRankRoleIds.includes(roleIdOf(state, 'Administrator 🛡️')), true);
   assert.equal(result.removeRankRoleIds.includes(roleIdOf(state, 'Junior Moderator 🛡️')), true);
   assert.deepEqual(result.addGroupRoleIds, [tierRoleId(state, 'highRank')]);
@@ -224,11 +296,11 @@ test('stale extra rank roles are removed and the highest held rank is used', () 
 
 test('missing target role or division role is reported instead of guessed', () => {
   const state = ranks.resolveGuildState(
-    makeGuild(ROLE_NAMES.filter((name) => name !== 'Supervisor 🛡️')),
+    makeGuild(ROLE_NAMES.filter((name) => name !== 'Supervisor')),
   );
   const missingRank = ranks.computeRankChange(
     state,
-    [roleIdOf(state, 'Assistant Supervisor 🛡️'), tierRoleId(state, 'highRank')],
+    [roleIdOf(state, 'Head Administrator'), tierRoleId(state, 'administration')],
     'promote',
   );
   assert.equal(missingRank.ok, false);
@@ -267,7 +339,7 @@ test('divisionChangesForRoles only touches division roles', () => {
   assert.deepEqual(swap.addRoleIds, [tierRoleId(state, 'administration')]);
   assert.deepEqual(swap.removeRoleIds, [tierRoleId(state, 'moderation')]);
 
-  const none = ranks.divisionChangesForRoles(state, [roleIdOf(state, 'Director 🛡️')]);
+  const none = ranks.divisionChangesForRoles(state, [roleIdOf(state, 'Manager')]);
   assert.deepEqual(none.addRoleIds, [tierRoleId(state, 'highRank')]);
 });
 

@@ -19,8 +19,8 @@ function readFlag(value) {
   return JSON.parse(output.trim()).fetchOnly;
 }
 
-test('fetch-only mode is enabled by default and can be turned off with BOT_FETCH_ONLY=false', () => {
-  assert.equal(readFlag(undefined), true);
+test('commands are enabled by default and fetch-only mode can be turned on with BOT_FETCH_ONLY=true', () => {
+  assert.equal(readFlag(undefined), false);
   assert.equal(readFlag('true'), true);
   assert.equal(readFlag('false'), false);
   assert.equal(readFlag('0'), false);

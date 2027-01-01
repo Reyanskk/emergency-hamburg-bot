@@ -170,7 +170,7 @@ function isCooldownExempt(user, bypassList = DEFAULT_COOLDOWN_BYPASS) {
   return candidates.some((candidate) => bypass.has(candidate));
 }
 
-// Option 5 — Community / hype panel posted in #become-staff.
+// Option 5 — Community / hype panel posted in the application channel.
 function buildPanelPayload() {
   return {
     embeds: [
@@ -981,8 +981,9 @@ class ApplicationManager {
       };
     }
 
-    // Accepting an application gives the Staff Team, Trial Moderator and
-    // Moderation Division roles. Do this before recording the decision so a
+    // Accepting an application gives the Staff Team, Support Team, Trial
+    // Moderator and Moderation Division roles. Do this before recording the
+    // decision so a
     // missing role / failed role update can be fixed and Accept clicked again.
     let grantedRoles = [];
     let addedRoles = 0;
@@ -1046,19 +1047,30 @@ class ApplicationManager {
     };
   }
 
-  // Staff Team (name matched ignoring emoji, e.g. "Staff Team🛡️") plus the
-  // lowest rank (Trial Moderator) and Moderation Division from the rank chain.
+  // Staff Team and Support Team (names matched ignoring emoji, e.g.
+  // "Staff Team🛡️") plus the lowest rank (Trial Moderator) and Moderation
+  // Division from the rank chain.
   async grantAcceptRoles(guild, userId) {
     const state = ranks.resolveGuildState(guild);
     const trial = state.chain.find((entry) => entry.key === 'trialModerator');
     const moderation = state.tiers?.moderation;
-    const staffTeam = config.applications.staffTeamRoleId
-      ? guild.roles?.cache?.get?.(config.applications.staffTeamRoleId) || null
-      : ranks.findRoleByName(guild, config.applications.staffTeamRoleName);
+    const resolveExtra = (id, name) =>
+      id
+        ? guild.roles?.cache?.get?.(id) || null
+        : ranks.findRoleByName(guild, name);
+    const staffTeam = resolveExtra(
+      config.applications.staffTeamRoleId,
+      config.applications.staffTeamRoleName,
+    );
+    const supportTeam = resolveExtra(
+      config.applications.supportTeamRoleId,
+      config.applications.supportTeamRoleName,
+    );
 
     const missing = [];
     if (!staffTeam) missing.push(`\`${config.applications.staffTeamRoleName}\``);
-    if (!trial?.role) missing.push('`Trial Moderator 🛡️`');
+    if (!supportTeam) missing.push(`\`${config.applications.supportTeamRoleName}\``);
+    if (!trial?.role) missing.push(`\`${config.rankChain.find((r) => r.key === 'trialModerator')?.name || 'Trial Moderator'}\``);
     if (!moderation?.role) missing.push(`\`${config.tiers.moderation.roleName}\``);
     if (missing.length) {
       return {
@@ -1082,7 +1094,7 @@ class ApplicationManager {
       };
     }
 
-    const roles = [staffTeam, trial.role, moderation.role];
+    const roles = [staffTeam, supportTeam, trial.role, moderation.role];
     const seen = new Set();
     const uniqueRoles = roles.filter((role) => {
       const roleId = String(role.id);

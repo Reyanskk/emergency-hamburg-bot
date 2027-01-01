@@ -1,6 +1,6 @@
 # 🚨 Emergency Hamburg — Rank Chain Bot
 
-> **Fetch-only mode is ON by default right now.** All slash commands and bot features (promote/demote/infract, setup, applications, SSU, prefixes, auto reactions, web panel) are disabled and existing slash commands are cleared on startup; the bot only stays connected so the token can be used to fetch server channels/roles. Set `BOT_FETCH_ONLY=false` and restart to re-enable everything.
+> **Fetch-only mode is optional now (off by default).** Set `BOT_FETCH_ONLY=true` to temporarily disable all slash commands and bot features (promote/demote/infract, setup, applications, SSU, prefixes, auto reactions, web panel) and clear existing slash commands; keep it `false` for normal operation.
 
 A Discord bot for the **Emergency Hamburg** server that runs the staff rank chain:
 
@@ -8,7 +8,7 @@ A Discord bot for the **Emergency Hamburg** server that runs the staff rank chai
 - `/infract` applies the red infraction roles: **Warning 1 → Warning 2 → Warning 3 → Strike 1 → Strike 2 → Strike 3**. It replies privately and does **not** post in any channel.
 - `/setup run` links the **existing** rank and division roles (nothing is created for them) and creates or recolours any missing infraction roles in the same red.
 - `/rank`, `/ranks`, `/help`, `/ping`, `/version`.
-- **Staff applications** — `/apply setup` posts an **Apply Now** panel in `#become-staff`. Clicking it opens a private channel where the bot asks 10 questions one at a time; the finished application is posted to `#staff-applications` for Ownership. `/apply cancel` cancels an open application.
+- **Staff applications** — `/apply setup` posts an **Apply Now** panel in `#application` (`「📄」application`). Clicking it opens a private channel under the **📋 Applications** category where the bot asks 10 questions one at a time; the finished application is posted to `⌈📋⌋-applications-submissions` for Ownership. `/apply cancel` cancels an open application.
 - **Auto reactions** — saying **kyro** (or pinging user `1412818956158242906`) makes the bot react with the **Kyro** emoji (`1588530179804897395`); saying **rey** (or pinging user `1559498225973465102`) reacts with the **Rey** emoji (`1588529775926841385`); saying **ted** (or pinging user `1576214254418137093`) reacts with the **ted** emoji (`1588538211918155819`). Keywords are whole-word and case-insensitive (so `storey` and `teddy` do not trigger); both `<@id>` and `<@!id>` mentions work, and every matching reaction is added once per message. More rules can be added from the web panel using a user ID or trigger name plus an emoji (ID, mention or name) — see *Web panel* below.
 - **Optional web panel** — a small password-protected page hosted by the bot process (e.g. on your free Wispbyte subdomain) to send messages or embeds as the bot to **any** channel in the server. It only starts when `WEB_PORT` and `WEB_PASSWORD` are set.
 
@@ -22,20 +22,20 @@ Listed from **highest to lowest** (defined in `config.js`):
 
 | Tier | Ranks | Division role |
 | --- | --- | --- |
-| 👑 Ownership Team | `Owner ♛ ♛` → `Co - Owner ♛` → `Owner’s Assistant ♛ ♛` | none |
-| 🏆 High Rank Team | `Executive Director 🛡️` → `Director 🛡️` → `Deputy Director 🛡️` → `Chief Operating Officer 🛡️` → `Operations Manager 🛡️` → `Community Manager 🛡️` → `General Manager 🛡️` → `Manager 🛡️` → `Assistant Manager 🛡️` → `Supervisor 🛡️` → `Assistant Supervisor 🛡️` | **High Rank Team** |
-| ⚜️ Administration Division | `Head Administrator 🛡️` → `Lead Administrator 🛡️` → `Administrator 🛡️` → `Junior Administrator 🛡️` | **Administration Division** |
-| 🛡️ Moderation Division | `Head Moderator 🛡️` → `Lead Moderator 🛡️` → `Senior Moderator 🛡️` → `Junior Moderator 🛡️` → `Trial Moderator 🛡️` | **Moderation Division** |
+| 👑 Ownership Team | `Owner` → `Co Owner` → `Owner’s Assistant` | **Ownership** |
+| 🏆 High Rank Team | `Head Of Staff` → `Manager` → `Senior Supervisor` → `Supervisor` | **High Rank** |
+| ⚜️ Administration Division | `Head Administrator` → `Lead Administrator` → `Administrator` → `Junior Administrator` | **Administration Division** |
+| 🛡️ Moderation Division | `Head Moderator` → `Lead Moderator` → `Moderator` → `Junior Moderator` → `Trial Moderator` | **Moderation Division** |
 
 Every member keeps exactly **one** rank role and the matching team/division role:
 
-- `/promote` moves one rank **up** (toward Owner). A member with no rank starts at the lowest rank, `Trial Moderator 🛡️`.
-- `/demote` moves one rank **down**. Demoting below `Trial Moderator 🛡️` removes the rank and division role.
-- Crossing tiers swaps the division role automatically (e.g. `Head Moderator 🛡️` → `Junior Administrator 🛡️` swaps **Moderation Division** for **Administration Division**).
-- Ownership Team ranks have no division role; moving in or out of Ownership adds/removes the division role.
+- `/promote` moves one rank **up** (toward Owner). A member with no rank starts at the lowest rank, `Trial Moderator`.
+- `/demote` moves one rank **down**. Demoting below `Trial Moderator` removes the rank and division role.
+- Crossing tiers swaps the team/division role automatically (e.g. `Head Moderator` → `Junior Administrator` swaps **Moderation Division** for **Administration Division**).
+- Ownership Team ranks carry the **Ownership** role; moving in or out of Ownership adds/removes it.
 - Stale extra rank roles on a member are cleaned up on the next promote/demote.
 
-**Role matching:** case, spaces, punctuation and emoji are ignored, so `Co - Owner ♛` matches an existing `Co-Owner ♛`, `Owner’s Assistant ♛ ♛` matches `Owner's Assistant`, and `Executive Director 🛡️` matches `Executive Director`. Exact-name matches are preferred. Role names can be overridden in `config.js`, and the three division role names can be changed with environment variables.
+**Role matching:** case, spaces, punctuation and emoji are ignored, so the server's actual roles (`Founder`, `Co Founder`, `Owner`, `Co Owner`, `Owner’s Assistant`, `Head Of Staff`, `Senior Supervisor`, `Moderator`, …) are matched even if their casing or emoji changes. Exact-name matches are preferred. Role names are defined in `config.js`; the four team/division role names can be overridden with environment variables (`OWNERSHIP_ROLE_NAME`, `HIGH_RANK_ROLE_NAME`, `ADMIN_DIVISION_ROLE_NAME`, `MOD_DIVISION_ROLE_NAME`).
 
 ---
 
@@ -77,8 +77,8 @@ Every member keeps exactly **one** rank role and the matching team/division role
 
 ## Staff applications
 
-1. A staff/admin runs **`/apply setup`** (needs **Manage Server** or server owner). The bot posts the **🚨 Staff Applications Are Open!** panel with a **🚀 Apply Now** button in `#become-staff` (`🎖️・become-staff`).
-2. A member clicks **Apply Now**. The bot opens a **private channel** under the `🪖・Become-Staff!` category — only the applicant and the bot can see it — and asks the questions **one at a time**.
+1. A staff/admin runs **`/apply setup`** (needs **Manage Server** or server owner). The bot posts the **🚨 Staff Applications Are Open!** panel with a **🚀 Apply Now** button in `#application` (`「📄」application`).
+2. A member clicks **Apply Now**. The bot opens a **private channel** under the **📋 Applications** category — only the applicant and the bot can see it — and asks the questions **one at a time**.
 3. Questions (answers by message, except question 3 which uses a dropdown):
 
    | # | Question |
@@ -94,10 +94,10 @@ Every member keeps exactly **one** rank role and the matching team/division role
    | 9 | What would you do if you made a mistake as a staff member? |
    | 10 | How would you describe your leadership skills? |
 
-4. When question 10 is answered, the bot posts the full application (applicant mention, tag, user ID, timestamp, all 10 answers) in **`#applications-submissions`** or **`#staff-applications`** (the bot checks both names) for Ownership, confirms in the private channel, and deletes the channel a few seconds later.
+4. When question 10 is answered, the bot posts the full application (applicant mention, tag, user ID, timestamp, all 10 answers) in **`⌈📋⌋-applications-submissions`** (`#applications-submissions`) for Ownership, confirms in the private channel, and deletes the channel a few seconds later.
 5. Each application post has **✅ Accept** and **❌ Deny** buttons for Ownership:
-   - Only the server owner, members with **Manage Server**, or members holding an **Ownership Team** rank can use them.
-   - **Accept** gives the applicant the **Staff Team🛡️** role, the lowest rank **Trial Moderator 🛡️**, and the **Moderation Division** role (roles they already have are skipped), then removes the buttons and adds a `Review` field (“✅ Accepted by @reviewer”) to the post. No DM is sent on accept. If one of those roles is missing, the applicant left the server, or Discord rejects the role update, the acceptance is **not** recorded and the reviewer sees why — fix it and click Accept again.
+   - Only the server owner, members with **Manage Server**, or members holding an **Ownership** rank or role can use them.
+   - **Accept** gives the applicant the **Staff Team** role, the **Support Team** role, the lowest rank **Trial Moderator**, and the **Moderation Division** role (roles they already have are skipped), then removes the buttons and adds a `Review` field (“✅ Accepted by @reviewer”) to the post. No DM is sent on accept. If one of those roles is missing, the applicant left the server, or Discord rejects the role update, the acceptance is **not** recorded and the reviewer sees why — fix it and click Accept again.
    - **Deny** opens a pop-up asking for an optional reason (up to 500 characters), then removes the buttons, adds “❌ Denied by @reviewer — Reason” to the post, and **DMs the applicant** with the denial and reason. If the applicant has DMs closed, the denial is still recorded and the reviewer is told the DM failed.
    - A decision is final and saved in `data/applications.json`; a second click says it was already accepted/denied.
 
@@ -109,12 +109,12 @@ Rules:
 - **30 minutes of inactivity** expires an abandoned application and closes its channel (change with `STAFF_APPLICATION_TIMEOUT_MINUTES`). Expired/cancelled applications do **not** count as submitted.
 - **`/apply cancel`** cancels your own open application and deletes its channel.
 - Review decisions are stored for 30 days in `data/applications.json` (pending applications are kept until reviewed).
-- If the staff-applications channel is missing or posting fails, the answers stay saved and the applicant is told to send any message in the channel to retry.
-- The bot needs **Manage Channels** to create/delete applicant channels and **View Channel / Send Messages / Embed Links** in `#staff-applications`. `#become-staff` must allow the bot to send messages; `@everyone` does not need Send Messages there (the panel is bot-posted).
+- If the applications-submissions channel is missing or posting fails, the answers stay saved and the applicant is told to send any message in the channel to retry.
+- The bot needs **Manage Channels** to create/delete applicant channels and **View Channel / Send Messages / Embed Links** in `#applications-submissions`. `#application` must allow the bot to send messages; `@everyone` does not need Send Messages there (the panel is bot-posted).
 
 **Required intent:** the bot reads answer messages, so **Message Content Intent** must be enabled in the Discord Developer Portal (Bot → Privileged Gateway Intents). Without it the bot fails to start with a message telling you to enable it.
 
-**Channels:** `#staff-application` / `#become-staff` (panel, looked up with fallbacks), `#applications-submissions` / `#staff-applications` (final posts, looked up with fallbacks), and the parent category for applicant channels (default: the category of the panel channel). Override with `BECOME_STAFF_CHANNEL_ID`, `STAFF_APPLICATION_CHANNEL_ID` and `STAFF_APPLICATION_CATEGORY_ID`. Open applications are saved in `data/applications.json`, prefixes in `data/names.json`, and SSU polls in `data/ssu.json`.
+**Channels:** `「📄」application` (panel, default ID `1581598511479128154`; legacy names `become-staff` / `staff-application` still work as fallbacks), `⌈📋⌋-applications-submissions` (final posts, default ID `1582010011134066768`; legacy `staff-applications` / `application-submissions` still work), and the parent category for applicant channels (default: the category of the panel channel, **📋 Applications**). Override with `BECOME_STAFF_CHANNEL_ID`, `STAFF_APPLICATION_CHANNEL_ID` and `STAFF_APPLICATION_CATEGORY_ID`. Open applications are saved in `data/applications.json`, prefixes in `data/names.json`, and SSU polls in `data/ssu.json`.
 
 ---
 
@@ -124,22 +124,21 @@ Every rank in the hierarchy gets a short nickname prefix:
 
 | Rank role | Prefix | Rank role | Prefix |
 | --- | --- | --- | --- |
-| `Founder👑` | `FND` | `Manager` | `MGR` |
-| `♛Co-Founder` | `CFD` | `Assistant Manager` | `AM` |
-| `♛Owner` | `OWN` | `Supervisor` | `SV` |
-| `♛Co - Owner` | `CO` | `Assistant Supervisor` | `ASV` |
-| `♛Owner’s Assistant` | `OA` | `Head Administrator` | `HADM` |
-| `Executive Director` | `ED` | `Lead Administrator` | `LADM` |
-| `Director` | `DIR` | `Administrator` | `ADM` |
-| `Deputy Director` | `DDIR` | `Junior Administrator` | `JADM` |
-| `Chief Operating Officer` | `COO` | `Head Moderator` | `HMOD` |
-| `Operations Manager` | `OM` | `Lead Moderator` | `LMOD` |
-| `Community Manager` | `CM` | `Senior Moderator` | `SMOD` |
-| `General Manager` | `GM` | `Junior Moderator` | `JMOD` |
+| `Founder` | `FND` | `Manager` | `MGR` |
+| `Co Founder` | `CFD` | `Senior Supervisor` | `SSV` |
+| `Owner` | `OWN` | `Supervisor` | `SV` |
+| `Co Owner` | `CO` | `Head Administrator` | `HADM` |
+| `Owner’s Assistant` | `OA` | `Lead Administrator` | `LADM` |
+| `Head Of Staff` | `HOS` | `Administrator` | `ADM` |
+| | | `Junior Administrator` | `JADM` |
+| | | `Head Moderator` | `HMOD` |
+| | | `Lead Moderator` | `LMOD` |
+| | | `Moderator` | `MOD` |
+| | | `Junior Moderator` | `JMOD` |
 | | | `Trial Moderator` | `TMOD` |
 
-- Nicknames become `PREFIX | BaseName` (e.g. `HADM | John`, `SV | Alice`). The prefix comes from the member's **highest** rank role; division roles, `Staff Team🛡️` and infractions add no prefix.
-- No rank → any prefix is removed and the member's base name is restored. Founders/Co-Founders are recognized for prefixes even though they are not part of the `/promote` chain.
+- Nicknames become `PREFIX | BaseName` (e.g. `HADM | John`, `SV | Alice`). The prefix comes from the member's **highest** rank role; division roles, `Staff Team`, `Support Team` and infractions add no prefix.
+- No rank → any prefix is removed and the member's base name is restored. `Founder` / `Co Founder` are recognized for prefixes even though they are not part of the `/promote` chain.
 - Base names are stored in `data/names.json`, so promoting/demoting never stacks prefixes. If a member renames themselves, the new name becomes the base; if they use an existing `PREFIX | Name`, the part after `|` is used.
 - Updated automatically on **Accept**, every **`/promote`** / **`/demote`**, manual rank-role changes and self renames. **`/syncprefix`** backfills everyone (or one member with the optional `user` option).
 - Skips bots, the server owner, and members whose top role is at/above the bot's role; those are listed in the `/syncprefix` summary. Discord nicknames max out at 32 characters, so long base names are truncated. Needs **Manage Nicknames** (already covered by Administrator).
@@ -149,11 +148,11 @@ Every rank in the hierarchy gets a short nickname prefix:
 
 ## Server Start Ups (`/ssu`)
 
-- **`/ssu users:<1-50>`** opens a **🟢 Session Poll** in `📣・staff-sub-announcement` and makes the member who ran it the **Session Host**. Only one open poll is allowed at a time.
+- **`/ssu users:<1-50>`** opens a **🟢 Session Poll** in `「📢」staff-sub-announcement` and makes the member who ran it the **Session Host**. Only one open poll is allowed at a time.
 - The poll shows the host, an attendee counter (`0 / N`), status and an **✅ Attend** button. Staff click it to vote; clicking again removes their vote while the poll is still open.
 - When the required number of attendees is reached:
   - the poll is marked **Full**, the button is disabled, and a message in `staff-sub-announcement` **pings everyone who voted** telling them to join Emergency Hamburg in-game;
-  - a start message is posted in `🎉・server-start-up` that **pings only the `SSU Ping` role** and prompts everyone to join in-game (attendees are not pinged again there, and the start message shows only the host and status — no attendee count).
+  - a start message is posted in `「📈」server-start-up` that **pings only the `SSU Ping` role** and prompts everyone to join in-game (attendees are not pinged again there, and the start message shows only the host and status — no attendee count).
 - **Who can host:** any rank in the hierarchy, members with the **Staff Team** role, members with **Manage Server / Manage Messages / Manage Roles**, or roles listed in `SSU_HOST_ROLE_NAMES`.
 - Polls are saved in `data/ssu.json`, so open polls keep working after a restart; full polls are kept for 30 days. `/ssu` refuses to start if the poll channel, start channel or ping role is missing.
 - Channels and role are found by name (emoji/punctuation ignored) or by ID: `SSU_POLL_CHANNEL_ID` / `SSU_POLL_CHANNEL_NAME`, `SSU_START_CHANNEL_ID` / `SSU_START_CHANNEL_NAME`, `SSU_PING_ROLE_ID` / `SSU_PING_ROLE_NAME`.
@@ -206,7 +205,7 @@ An **optional** mini website served by the same bot process. Open it in a browse
 | `/setup run` | Link existing rank/division roles; create/recolour infraction roles | **Manage Server** or server owner |
 | `/setup status` | Check every role, bot permission and role position | **Manage Server** or server owner |
 | `/setup sync` | Give all existing rank holders their matching division role (does not change rank roles) | **Manage Server** or server owner |
-| `/apply setup` | Post the **Apply Now** staff application panel in `#become-staff` | **Manage Server** or server owner |
+| `/apply setup` | Post the **Apply Now** staff application panel in `#application` | **Manage Server** or server owner |
 | `/apply cancel` | Cancel your own open staff application | Everyone |
 | `/syncprefix [user]` | Update `PREFIX | Name` nicknames for all ranked members (or one member) | **Manage Server** or server owner |
 | `/ssu users:<1-50>` | Post a Server Start Up **Session Poll** in `staff-sub-announcement`; you become the host | Staff ranks, **Staff Team**, or **Manage Server / Manage Messages / Manage Roles** |
@@ -214,7 +213,7 @@ An **optional** mini website served by the same bot process. Open it in a browse
 
 ### Access rules for `/promote`, `/demote`, `/infract`
 
-- Server owner, members with **Manage Roles**, members with an **Ownership Team** rank, members with the **High Rank Team** role, and any role listed in `MANAGER_ROLE_NAMES`.
+- Server owner, members with **Manage Roles**, members with an **Ownership** rank or the **Ownership** role, members with the **High Rank** role, and any role listed in `MANAGER_ROLE_NAMES`.
 - You must outrank the target (your highest role must be higher than theirs) and you cannot grant a role at or above your own highest role.
 - **Ownership Team** rank changes are reserved for the server owner.
 - You cannot promote/demote/infract yourself, the bot, or the server owner.
@@ -265,19 +264,21 @@ If a rank or division role is missing, `/setup run` lists it. Create it in **Ser
 | `DISCORD_TOKEN` | ✅ | Bot token from the Developer Portal |
 | `CLIENT_ID` | recommended | Application ID (warns if it does not match the logged-in bot) |
 | `GUILD_ID` | recommended | Server where slash commands are registered (instant); otherwise every server the bot is in |
-| `BOT_FETCH_ONLY` | optional | `true` by default right now: disables all slash commands and bot features and clears existing slash commands; only channel/role fetching with the token remains. Set `false` to re-enable commands and features |
-| `HIGH_RANK_ROLE_NAME` | optional | Division role name for High Rank Team (default `High Rank Team`) |
-| `ADMIN_DIVISION_ROLE_NAME` | optional | Division role name for Administration (default `Administration Division`) |
-| `MOD_DIVISION_ROLE_NAME` | optional | Division role name for Moderation (default `Moderation Division`) |
+| `BOT_FETCH_ONLY` | optional | `false` by default (commands and features enabled). Set `true` to disable all slash commands and bot features and clear existing slash commands; only channel/role fetching with the token remains |
+| `OWNERSHIP_ROLE_NAME` | optional | Team role for Ownership ranks (default `Ownership`) |
+| `HIGH_RANK_ROLE_NAME` | optional | Team role for High Rank ranks (default `High Rank`) |
+| `ADMIN_DIVISION_ROLE_NAME` | optional | Division role for Administration ranks (default `Administration Division`) |
+| `MOD_DIVISION_ROLE_NAME` | optional | Division role for Moderation ranks (default `Moderation Division`) |
 | `MANAGER_ROLE_NAMES` | optional | Comma-separated extra role names allowed to use `/promote`, `/demote`, `/infract` |
-| `PROMOTIONS_CHANNEL_ID` | optional | Channel ID for `/promote` logs (wins over the name) |
-| `PROMOTIONS_CHANNEL_NAME` | optional | Name for the `/promote` log channel; default `promotions` (`#promotions`) |
-| `INFRACTIONS_CHANNEL_ID` | optional | Channel ID for `/demote` logs (wins over the name) |
-| `INFRACTIONS_CHANNEL_NAME` | optional | Name for the `/demote` log channel; default `infractions` (`#infractions`) |
-| `BECOME_STAFF_CHANNEL_ID` / `BECOME_STAFF_CHANNEL_NAME` | optional | Where `/apply setup` posts the panel; default name `become-staff` (matches `🎖️・become-staff`), falls back to `staff-application` |
-| `STAFF_APPLICATION_CHANNEL_ID` / `STAFF_APPLICATION_CHANNEL_NAME` | optional | Where finished applications are posted; default name `staff-applications` (matches `📋・staff-applications`), falls back to `applications-submissions` / `application-submissions` |
-| `STAFF_APPLICATION_CATEGORY_ID` | optional | Category for applicant channels; default is the category of the become-staff channel |
-| `STAFF_TEAM_ROLE_ID` / `STAFF_TEAM_ROLE_NAME` | optional | Staff role given on acceptance; default name `Staff Team🛡️` (emoji/punctuation ignored when matching, so `Staff Team` also matches). Trial Moderator and Moderation Division come from the rank chain |
+| `PROMOTIONS_CHANNEL_ID` | optional | Channel ID for `/promote` logs (wins over the name); defaults to `「📈」promotions` (`1581209360569208832`) |
+| `PROMOTIONS_CHANNEL_NAME` | optional | Name for the `/promote` log channel; default `promotions` |
+| `INFRACTIONS_CHANNEL_ID` | optional | Channel ID for `/demote` logs (wins over the name); defaults to `「📉」infractions` (`1581207782491955230`) |
+| `INFRACTIONS_CHANNEL_NAME` | optional | Name for the `/demote` log channel; default `infractions` |
+| `BECOME_STAFF_CHANNEL_ID` / `BECOME_STAFF_CHANNEL_NAME` | optional | Where `/apply setup` posts the panel; defaults to `「📄」application` (ID `1581598511479128154` / name `application`), with legacy `become-staff` / `staff-application` fallbacks |
+| `STAFF_APPLICATION_CHANNEL_ID` / `STAFF_APPLICATION_CHANNEL_NAME` | optional | Where finished applications are posted; defaults to `⌈📋⌋-applications-submissions` (ID `1582010011134066768` / name `applications-submissions`), with legacy `staff-applications` / `application-submissions` fallbacks |
+| `STAFF_APPLICATION_CATEGORY_ID` | optional | Category for applicant channels; default is the category of the panel channel (**📋 Applications**) |
+| `STAFF_TEAM_ROLE_ID` / `STAFF_TEAM_ROLE_NAME` | optional | Staff role given on acceptance; default name `Staff Team🛡️` (emoji/punctuation ignored when matching, so the live `Staff Team` role also matches). Trial Moderator and Moderation Division come from the rank chain |
+| `SUPPORT_TEAM_ROLE_ID` / `SUPPORT_TEAM_ROLE_NAME` | optional | Support role given on acceptance; default name `Support Team` |
 | `STAFF_APPLICATION_TIMEOUT_MINUTES` | optional | Inactivity minutes before an abandoned application expires; default `30` |
 | `BOT_STATUS` | optional | Bot status: `online` (default), `idle`, `dnd`, `invisible` |
 | `BOT_ACTIVITY_TYPE` | optional | Presence line type: `Watching` (default), `Playing`, `Listening`, `Competing`, `Streaming` (needs `BOT_ACTIVITY_URL`), `Custom` |
@@ -285,9 +286,9 @@ If a rank or division role is missing, `/setup run` lists it. Create it in **Ser
 | `BOT_ACTIVITY_URL` | optional | Twitch/YouTube URL used when `BOT_ACTIVITY_TYPE=Streaming`; without it Streaming falls back to Playing |
 | `AUTO_REACT_ENABLED` | optional | Set `false` to turn off the automatic reactions for the configured ping targets and keywords (default `true`) |
 | `RANK_PREFIX_ENABLED` | optional | Set `false` to stop automatic nickname updates on accept/promote/demote/role changes (default `true`); `/syncprefix` still works |
-| `SSU_POLL_CHANNEL_ID` / `SSU_POLL_CHANNEL_NAME` | optional | Where `/ssu` posts Session Polls; default name `staff-sub-announcement` (matches `📣・staff-sub-announcement`) |
-| `SSU_START_CHANNEL_ID` / `SSU_START_CHANNEL_NAME` | optional | Where the start message is posted when the poll fills; default name `server-start-up` (matches `🎉・server-start-up`) |
-| `SSU_PING_ROLE_ID` / `SSU_PING_ROLE_NAME` | optional | Role pinged in the start message; default name `SSU Ping` |
+| `SSU_POLL_CHANNEL_ID` / `SSU_POLL_CHANNEL_NAME` | optional | Where `/ssu` posts Session Polls; defaults to `「📢」staff-sub-announcement` (ID `1581190046437081162` / name `staff-sub-announcement`) |
+| `SSU_START_CHANNEL_ID` / `SSU_START_CHANNEL_NAME` | optional | Where the start message is posted when the poll fills; defaults to `「📈」server-start-up` (ID `1581699873588387901` / name `server-start-up`) |
+| `SSU_PING_ROLE_ID` / `SSU_PING_ROLE_NAME` | optional | Role pinged in the start message; defaults to `SSU Ping` (ID `1588507500834197617`) |
 | `SSU_HOST_ROLE_NAMES` | optional | Comma-separated extra role names allowed to host `/ssu` (in addition to staff ranks, Staff Team and Manage permissions) |
 | `DATA_DIR` | optional | Folder for `data/roles.json`, `data/applications.json`, `data/names.json`, `data/ssu.json` and `data/autoreactions.json`; defaults to `./data` |
 | `WEB_PORT` | optional | Port for the web panel (e.g. the port from Wispbyte's server Address). Falls back to `PORT` / `SERVER_PORT`. Panel starts only if a port **and** password are set |
@@ -320,10 +321,10 @@ npm test
 | `index.js` | Discord client, slash commands, `/promote`, `/demote`, `/infract`, `/setup`, log posts, embeds |
 | `config.js` | Rank chain, tiers/division roles, infraction ladder, log channels, colour palette |
 | `ranks.js` | Role matching, `resolveGuildState`, `computeRankChange`, `computeInfractionChange`, division sync |
-| `channels.js` | Channel lookup by ID or name (`#promotions`, `#infractions`, `#become-staff`, `#staff-applications`) |
+| `channels.js` | Channel lookup by ID or name (`#promotions`, `#infractions`, `#application`, `#applications-submissions`) |
 | `interactions.js` | Interaction reply helpers: wrap bare embeds into `embeds: [...]` so deferred replies never stay on “thinking…” |
 | `applications.js` | Staff application questions, panel, validation, channel permissions and `ApplicationManager` |
-| `prefixes.js` | Rank prefix table (`FND`, `HADM`, `SV`, `ASV`, …), nickname building/parsing and `PrefixManager` (`data/names.json`) |
+| `prefixes.js` | Rank prefix table (`FND`, `HADM`, `SV`, `SSV`, `HOS`, `MOD`, …), nickname building/parsing and `PrefixManager` (`data/names.json`) |
 | `ssu.js` | Server Start Up poll embed/buttons, attendee tracking, full-poll pings and `SsuManager` (`data/ssu.json`) |
 | `presence.js` | Builds the bot status/activity line from `BOT_STATUS`, `BOT_ACTIVITY_TYPE`, `BOT_ACTIVITY_TEXT` and `BOT_ACTIVITY_URL` |
 | `web.js` | Web panel HTTP server, login sessions, rate limits, channel listing and message sending |

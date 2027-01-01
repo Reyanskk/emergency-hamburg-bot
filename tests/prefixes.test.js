@@ -95,16 +95,19 @@ function fullHierarchyRoles() {
   return roles;
 }
 
-test('every rank in the hierarchy has a short prefix; SV and ASV are used', () => {
+test('every rank in the hierarchy has a short prefix; HOS, SSV, SV and MOD are used', () => {
   for (const rank of config.rankChain) {
     assert.ok(RANK_PREFIXES[rank.key], `missing prefix for ${rank.key}`);
   }
+  assert.equal(RANK_PREFIXES.headOfStaff, 'HOS');
+  assert.equal(RANK_PREFIXES.manager, 'MGR');
+  assert.equal(RANK_PREFIXES.seniorSupervisor, 'SSV');
   assert.equal(RANK_PREFIXES.supervisor, 'SV');
-  assert.equal(RANK_PREFIXES.assistantSupervisor, 'ASV');
   assert.equal(RANK_PREFIXES.headAdministrator, 'HADM');
+  assert.equal(RANK_PREFIXES.moderator, 'MOD');
   assert.equal(RANK_PREFIXES.juniorModerator, 'JMOD');
   assert.equal(RANK_PREFIXES.trialModerator, 'TMOD');
-  assert.equal(RANK_PREFIXES.founder ?? EXTRA_PREFIX_RANKS.find((e) => e.key === 'founder').prefix, 'FND');
+  assert.equal(EXTRA_PREFIX_RANKS.find((e) => e.key === 'founder').prefix, 'FND');
   assert.equal(EXTRA_PREFIX_RANKS.find((e) => e.key === 'coFounder').prefix, 'CFD');
   assert.deepEqual(
     EXTRA_PREFIX_RANKS.map((entry) => entry.prefix),
@@ -113,7 +116,8 @@ test('every rank in the hierarchy has a short prefix; SV and ASV are used', () =
   assert.equal(ORDERED_PREFIXES.length, config.rankChain.length + 2);
   assert.equal(new Set(ORDERED_PREFIXES).size, ORDERED_PREFIXES.length);
   assert.equal(allKnownPrefixes().includes('SV'), true);
-  assert.equal(allKnownPrefixes().includes('ASV'), true);
+  assert.equal(allKnownPrefixes().includes('SSV'), true);
+  assert.equal(allKnownPrefixes().includes('HOS'), true);
   assert.equal(prefixLabel('SV'), `SV${PREFIX_SEPARATOR}`);
 });
 
@@ -126,8 +130,8 @@ test('splitPrefixedNickname reads known prefixes and leaves other names alone', 
     prefix: 'SV',
     baseName: 'Alice',
   });
-  assert.deepEqual(splitPrefixedNickname('ASV | Bob | Jr'), {
-    prefix: 'ASV',
+  assert.deepEqual(splitPrefixedNickname('SSV | Bob | Jr'), {
+    prefix: 'SSV',
     baseName: 'Bob | Jr',
   });
   assert.deepEqual(splitPrefixedNickname('John | Doe'), {
@@ -163,8 +167,12 @@ test('resolvePrefixRanks finds the whole hierarchy including Founder and Co-Foun
   assert.equal(entries[2].prefix, 'OWN');
   const sv = entries.find((entry) => entry.key === 'supervisor');
   assert.equal(sv.prefix, 'SV');
-  const asv = entries.find((entry) => entry.key === 'assistantSupervisor');
-  assert.equal(asv.prefix, 'ASV');
+  const ssv = entries.find((entry) => entry.key === 'seniorSupervisor');
+  assert.equal(ssv.prefix, 'SSV');
+  const hos = entries.find((entry) => entry.key === 'headOfStaff');
+  assert.equal(hos.prefix, 'HOS');
+  const mod = entries.find((entry) => entry.key === 'moderator');
+  assert.equal(mod.prefix, 'MOD');
   const memberIds = memberRoleIds({
     roles: { cache: new Map([[CHAIN_IDS.owner, {}], [CHAIN_IDS.coOwner, {}]]) },
   });
