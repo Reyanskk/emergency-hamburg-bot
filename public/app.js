@@ -39,6 +39,11 @@
   const autoreactError = $('autoreact-error');
   const autoreactSuccess = $('autoreact-success');
   const autoreactList = $('autoreact-list');
+  const autoreactTestForm = $('autoreact-test-form');
+  const autoreactTestText = $('autoreact-test-text');
+  const autoreactTestButton = $('autoreact-test-button');
+  const autoreactTestResult = $('autoreact-test-result');
+  const autoreactActivity = $('autoreact-activity');
 
   let sending = false;
   let addingRule = false;
@@ -100,6 +105,18 @@
       data = {};
     }
     return { ok: response.ok, status: response.status, data };
+  }
+
+  function extractNumericId(value) {
+    const text = String(value || '')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .trim();
+    if (/^\d{15,25}$/.test(text)) return text;
+    const mention = text.match(/^<@!?(\d{15,25})>$/);
+    if (mention) return mention[1];
+    const emoji = text.match(/^<?a?:?[^:<>]{1,64}:(\d{15,25})>?$/);
+    if (emoji) return emoji[1];
+    return '';
   }
 
   function updateCounter() {
@@ -191,7 +208,14 @@
       info.className = 'rule-info';
       const main = document.createElement('div');
       const emojiKey = `<${rule.animated ? 'a' : ''}:${rule.emojiName}:${rule.emojiId}>`;
-      main.textContent = `User ${rule.userId} → ${emojiKey}`;
+      const words = Array.isArray(rule.keywords) && rule.keywords.length
+        ? rule.keywords.map((word) => `"${word}"`).join(', ')
+        : '';
+      if (rule.userId) {
+        main.textContent = `User ${rule.userId}${words ? ` · word ${words}` : ''} → ${emojiKey}`;
+      } else {
+        main.textContent = `Word ${words} → ${emojiKey}`;
+      }
       info.append(main);
 
       const sub = document.createElement('div');
@@ -217,6 +241,56 @@
     }
   }
 
+  function renderActivity(activity) {
+    autoreactActivity.textContent = '';
+    const entries = Array.isArray(activity) ? activity : [];
+    if (!entries.length) {
+      const empty = document.createElement('li');
+      empty.className = 'rule-empty muted small';
+      empty.textContent = 'No auto-reaction attempts yet.';
+      autoreactActivity.append(empty);
+      return;
+    }
+
+    for (const entry of entries) {
+      const item = document.createElement('li');
+      item.className = 'activity-item';
+      const when = entry.at ? new Date(entry.at).toLocaleString() : '';
+      const head = document.createElement('div');
+      head.textContent = `${when} · ${entry.source === 'web' ? 'web panel' : 'Discord'}${
+        entry.author ? ` · ${entry.author}` : ''
+      }`;
+      item.append(head);
+
+      if (entry.text) {
+        const msg = document.createElement('div');
+        msg.className = 'muted';
+        msg.textContent = `“${entry.text}”`;
+        item.append(msg);
+      }
+
+      for (const match of entry.matched || []) {
+        const line = document.createElement('div');
+        line.className = match.ok ? 'activity-ok' : 'activity-fail';
+        const target = match.userId ? `user ${match.userId}` : 'trigger word';
+        if (match.ok) {
+          line.textContent = `✓ ${target} → ${match.emoji}`;
+        } else {
+          line.textContent = `✗ ${target} → ${match.emoji || match.emojiName || ''}: ${
+            match.error || 'failed'
+          }`;
+        }
+        item.append(line);
+      }
+      autoreactActivity.append(item);
+    }
+  }
+
+  function applyAutoPayload(data) {
+    renderAutoRules(data?.rules || []);
+    renderActivity(data?.activity || []);
+  }
+
   async function removeAutoRule(rule, button) {
     button.disabled = true;
     setError(autoreactError, '');
@@ -236,8 +310,11 @@
       setError(autoreactError, result.data.error || 'Could not remove the rule.');
       return;
     }
-    renderAutoRules(result.data.rules || []);
-    setSuccess(autoreactSuccess, `Rule removed for user ${rule.userId}.`);
+    applyAutoPayload(result.data);
+    const target = rule.userId
+      ? `user ${rule.userId}`
+      : `word ${(rule.keywords || []).map((word) => `"${word}"`).join(', ')}`;
+    setSuccess(autoreactSuccess, `Rule removed for ${target}.`);
   }
 
   async function loadChannels() {
@@ -274,10 +351,10 @@
     }
 
     if (autoResult.ok) {
-      renderAutoRules(autoResult.data.rules || []);
+      applyAutoPayload(autoResult.data);
       setError(autoreactError, '');
     } else {
-      renderAutoRules([]);
+      applyAutoPayload(null);
       setError(autoreactError, autoResult.data.error || 'Could not load auto-reaction rules.');
     }
 
@@ -346,9 +423,11 @@
     setError(sendError, '');
     setSuccess(sendSuccess, '');
     autoreactForm.reset();
+    autoreactTestForm.reset();
     setError(autoreactError, '');
     setSuccess(autoreactSuccess, '');
-    renderAutoRules([]);
+    setError(autoreactTestResult, '');
+    applyAutoPayload(null);
     updateCounter();
     updateEmbedVisibility();
     setBusy(false);
@@ -363,18 +442,29 @@
     setError(autoreactError, '');
     setSuccess(autoreactSuccess, '');
 
-    const userId = reactUserId.value.trim();
-    const emojiId = reactEmojiId.value.trim();
+    const rawUserId = reactUserId.value.trim();
+    const userId = rawUserId ? extractNumericId(rawUserId) : '';
+    const emojiInput = reactEmojiId.value.trim();
     const keyword = reactKeyword.value.trim();
-    if (!/^\d{15,25}$/.test(userId) || !/^\d{15,25}$/.test(emojiId)) {
-      setError(autoreactError, 'Paste a numeric user ID and a numeric emoji ID.');
-      (userId ? reactEmojiId : reactUserId).focus();
+    if (!emojiInput) {
+      setError(autoreactError, 'Paste an emoji ID, emoji name, or emoji mention.');
+      reactEmojiId.focus();
+      return;
+    }
+    if (rawUserId && !userId) {
+      setError(autoreactError, 'User ID must be numeric (or a mention like <@123456789012345678>).');
+      reactUserId.focus();
       return;
     }
     const keywordParts = keyword
       .split(',')
       .map((entry) => entry.trim())
       .filter(Boolean);
+    if (!userId && !keywordParts.length) {
+      setError(autoreactError, 'Paste a user ID, a trigger word, or both.');
+      reactUserId.focus();
+      return;
+    }
     if (keywordParts.length > 5 || keywordParts.some((entry) => entry.length > 64)) {
       setError(autoreactError, 'Use up to 5 trigger words, each 64 characters or fewer.');
       reactKeyword.focus();
@@ -386,7 +476,7 @@
     autoreactAdd.textContent = 'Adding…';
     const result = await api('/api/autoreact', {
       method: 'POST',
-      body: { userId, emojiId, keyword },
+      body: { userId, emojiId: emojiInput, keyword },
     });
     addingRule = false;
     autoreactAdd.disabled = false;
@@ -403,16 +493,62 @@
       return;
     }
 
-    renderAutoRules(result.data.rules || []);
+    applyAutoPayload(result.data);
     reactUserId.value = '';
     reactEmojiId.value = '';
     reactKeyword.value = '';
+    const targetLabel = userId
+      ? `user ${userId}`
+      : `word ${keywordParts.map((w) => `"${w}"`).join(', ')}`;
     setSuccess(
       autoreactSuccess,
       result.data.added
-        ? `Rule added for user ${userId}.`
-        : 'That rule already exists.',
+        ? `Rule added for ${targetLabel}.`
+        : `Rule updated for ${targetLabel}.`,
     );
+  });
+
+  autoreactTestForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const text = autoreactTestText.value.trim();
+    setError(autoreactTestResult, '');
+    if (!text) {
+      setError(autoreactTestResult, 'Type a message to check.');
+      autoreactTestText.focus();
+      return;
+    }
+    autoreactTestButton.disabled = true;
+    const result = await api('/api/autoreact/test', { method: 'POST', body: { text } });
+    autoreactTestButton.disabled = false;
+    if (result.status === 401) {
+      setError(loginError, 'Your session expired. Log in again.');
+      showView('login');
+      passwordInput.focus();
+      return;
+    }
+    if (!result.ok) {
+      setError(autoreactTestResult, result.data.error || 'Could not check that message.');
+      return;
+    }
+    const matches = result.data.matches || [];
+    if (!matches.length) {
+      setError(autoreactTestResult, '');
+      autoreactTestResult.textContent = 'No rules match that text.';
+      autoreactTestResult.hidden = false;
+      return;
+    }
+    setError(autoreactTestResult, '');
+    autoreactTestResult.textContent = `Matches: ${matches
+      .map((match) => {
+        const target = match.userId ? `user ${match.userId}` : 'word';
+        const words =
+          Array.isArray(match.keywords) && match.keywords.length
+            ? ` [${match.keywords.join(', ')}]`
+            : '';
+        return `${target}${words} → ${match.emoji || match.emojiName}`;
+      })
+      .join(' · ')}`;
+    autoreactTestResult.hidden = false;
   });
 
   messageInput.addEventListener('input', updateCounter);
@@ -493,8 +629,10 @@
       return;
     }
 
+    if (result.data.activity) renderActivity(result.data.activity);
     const sentChannel = result.data.channel ? `#${result.data.channel.name}` : 'the channel';
-    setSuccess(sendSuccess, `Message sent to ${sentChannel}. `);
+    const reactedNote = result.data.reacted ? ' Bot reacted.' : '';
+    setSuccess(sendSuccess, `Message sent to ${sentChannel}.${reactedNote} `);
     if (result.data.link) {
       const link = document.createElement('a');
       link.href = result.data.link;
@@ -510,7 +648,7 @@
 
   updateCounter();
   updateEmbedVisibility();
-  renderAutoRules([]);
+  applyAutoPayload(null);
   setBusy(false);
   checkSession();
 })();

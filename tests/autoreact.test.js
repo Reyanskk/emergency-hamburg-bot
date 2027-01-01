@@ -12,6 +12,7 @@ const {
   formatCustomEmoji,
   resolveRuleEmoji,
   resolveEmojiById,
+  resolveEmojiByName,
   matchAutoReactions,
   createAutoReacter,
 } = require('../autoreact');
@@ -339,6 +340,143 @@ test('resolveEmojiById finds guild and application emojis', async () => {
 
   assert.equal(await resolveEmojiById(client, 'not-an-id'), null);
   assert.equal(await resolveEmojiById(client, '1500000000000000099'), null);
+});
+
+test('rules can be keyword-only and match bare user IDs too', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoreact-test-'));
+  const dataFile = path.join(dir, 'autoreactions.json');
+  try {
+    const reacter = createAutoReacter({ rules: [], dataFile });
+    const added = reacter.addRule({
+      userId: '',
+      emojiId: '1588530179804897395',
+      emojiName: 'Kyro',
+      keywords: ['kyro'],
+    });
+    assert.equal(added.ok, true);
+    assert.equal(added.added, true);
+    assert.equal(added.rule.userId, '');
+
+    const word = fakeMessage('hello Kyro!');
+    await reacter.handleMessage(word);
+    assert.deepEqual(word.reactions, ['<:Kyro:1588530179804897395>']);
+
+    const loaded = createAutoReacter({ rules: [], dataFile });
+    const wordFromDisk = fakeMessage('kyro');
+    await loaded.handleMessage(wordFromDisk);
+    assert.deepEqual(wordFromDisk.reactions, ['<:Kyro:1588530179804897395>']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  const reacter = createAutoReacter({ rules: RULES });
+  const bare = fakeMessage('ping 1412818956158242906 please');
+  await reacter.handleMessage(bare);
+  assert.deepEqual(bare.reactions, ['<:Kyro:1588530179804897395>']);
+
+  const notBare = fakeMessage('number 9914128189561582429061 is not a ping');
+  await reacter.handleMessage(notBare);
+  assert.deepEqual(notBare.reactions, []);
+
+  const withExtraWord = reacter.addRule({
+    userId: '1412818956158242906',
+    emojiId: '1588530179804897395',
+    emojiName: 'Kyro',
+    keywords: ['kyro'],
+  });
+  assert.equal(withExtraWord.added, false);
+  assert.equal(withExtraWord.rule.builtIn, true);
+
+  const extraWord = reacter.addRule({
+    userId: '1412818956158242906',
+    emojiId: '1588530179804897395',
+    emojiName: 'Kyro',
+    keywords: ['boss'],
+  });
+  assert.equal(extraWord.added, true);
+  const bossMessage = fakeMessage('hey boss');
+  await reacter.handleMessage(bossMessage);
+  assert.deepEqual(bossMessage.reactions, ['<:Kyro:1588530179804897395>']);
+});
+
+test('resolveEmojiByName accepts names, :name: and <:name:id> while rejecting unknown names', async () => {
+  const appEmoji = { id: '1588541997956993126', name: 'hamburg', animated: false };
+  const appFetched = [];
+  const client = {
+    guilds: {
+      cache: new Map([
+        [
+          'g1',
+          {
+            emojis: {
+              cache: new Map([
+                ['1581345777949876417', { id: '1581345777949876417', name: 'dance', animated: true }],
+              ]),
+            },
+          },
+        ],
+      ]),
+    },
+    application: {
+      emojis: {
+        cache: new Map(),
+        fetch: async () => {
+          appFetched.push(true);
+          return new Map([[appEmoji.id, appEmoji]]);
+        },
+      },
+    },
+  };
+
+  assert.deepEqual(await resolveEmojiByName(client, 'hamburg'), {
+    emojiId: '1588541997956993126',
+    emojiName: 'hamburg',
+    animated: false,
+  });
+  assert.deepEqual(await resolveEmojiByName(client, ':HAMBURG:'), {
+    emojiId: '1588541997956993126',
+    emojiName: 'hamburg',
+    animated: false,
+  });
+  assert.deepEqual(await resolveEmojiByName(client, ':dance:'), {
+    emojiId: '1581345777949876417',
+    emojiName: 'dance',
+    animated: true,
+  });
+  assert.equal(appFetched.length >= 1, true);
+  assert.equal(await resolveEmojiByName(client, 'not-an-emoji'), null);
+  assert.equal(await resolveEmojiByName(client, ''), null);
+});
+
+test('preview reports matching rules and activity records reaction attempts', async () => {
+  const reacter = createAutoReacter({ rules: RULES });
+  const matches = reacter.preview('hello <@1412818956158242906> and ted');
+  assert.deepEqual(
+    matches.map((match) => match.emoji),
+    ['<:Kyro:1588530179804897395>', '<:ted:1588538211918155819>'],
+  );
+  assert.equal(matches[0].builtIn, true);
+
+  const okMessage = fakeMessage('hey kyro');
+  await reacter.handleMessage(okMessage);
+  assert.equal(reacter.listActivity().length, 1);
+  assert.equal(reacter.listActivity()[0].source, 'discord');
+  assert.equal(reacter.listActivity()[0].matched[0].ok, true);
+
+  const broken = fakeMessage('hey rey', {
+    guild: { emojis: { cache: new Map() } },
+    react: async () => {
+      throw new Error('Missing Access');
+    },
+  });
+  const failed = await reacter.handleMessage(broken);
+  assert.deepEqual(failed, []);
+  assert.equal(reacter.listActivity().length, 2);
+  assert.equal(reacter.listActivity()[0].matched[0].ok, false);
+  assert.match(reacter.listActivity()[0].matched[0].error, /Missing Access/);
+
+  reacter.clearActivity();
+  assert.deepEqual(reacter.listActivity(), []);
 });
 
 test('web-sent bot messages and embed text can trigger reactions', async () => {

@@ -5,7 +5,11 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
-const { extractMentionedUserIds, resolveEmojiById } = require('./autoreact');
+const {
+  extractMentionedUserIds,
+  resolveEmojiById,
+  resolveEmojiByName,
+} = require('./autoreact');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const COOKIE_NAME = 'eh_panel';
@@ -51,6 +55,20 @@ function parseCookies(header) {
     }
   }
   return cookies;
+}
+
+// Accepts a raw numeric ID, or a pasted mention (<@123>, <@!123>) or custom
+// emoji key (<:name:123>, <a:name:123>), and returns just the ID.
+function extractNumericId(value) {
+  const text = String(value ?? '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim();
+  if (/^\d{15,25}$/.test(text)) return text;
+  const mention = text.match(/^<@!?(\d{15,25})>$/);
+  if (mention) return mention[1];
+  const emoji = text.match(/^<?a?:?[^:<>]{1,64}:(\d{15,25})>?$/);
+  if (emoji) return emoji[1];
+  return '';
 }
 
 function safeEqualText(a, b) {
@@ -101,24 +119,64 @@ function buildDiscordPayload(body = {}) {
   return { ok: true, payload: { embeds: [embed], allowedMentions: { parse: [] } } };
 }
 
+// Converts bare IDs of configured rule users into real Discord mentions so
+// pasting a user ID in a panel message actually pings them.
+function linkRuleUserIds(text, allowedIds) {
+  if (typeof text !== 'string' || !text || !allowedIds.size) return text;
+  return text.replace(/<@!?(\d+)>|(?<!\d)(\d{15,25})(?!\d)/g, (match, mentionId, bareId) => {
+    if (mentionId) return match;
+    if (allowedIds.has(bareId)) return `<@${bareId}>`;
+    return match;
+  });
+}
+
 // Web messages normally disable all mentions. Allow only user mentions for
 // members who have an auto-reaction rule, so those pings notify and trigger
 // their configured reaction (roles/@everyone stay disabled).
 function addRuleMentionPermissions(payload, ruleUserIds = []) {
   if (!payload) return payload;
-  const allowedIds = new Set((ruleUserIds || []).map((id) => String(id)));
+  const allowedIds = new Set((ruleUserIds || []).map((id) => String(id)).filter(Boolean));
   if (!allowedIds.size) return payload;
 
+  let changed = false;
+  let content = payload.content;
+  if (typeof content === 'string') {
+    const next = linkRuleUserIds(content, allowedIds);
+    if (next !== content) {
+      content = next;
+      changed = true;
+    }
+  }
+
+  let embeds = payload.embeds;
+  if (Array.isArray(embeds)) {
+    embeds = embeds.map((embed) => {
+      if (!embed || typeof embed.description !== 'string') return embed;
+      const next = linkRuleUserIds(embed.description, allowedIds);
+      if (next === embed.description) return embed;
+      changed = true;
+      return { ...embed, description: next };
+    });
+  }
+
+  const base = changed
+    ? {
+        ...payload,
+        ...(payload.content !== undefined ? { content } : {}),
+        ...(payload.embeds !== undefined ? { embeds } : {}),
+      }
+    : payload;
+
   const parts = [];
-  if (payload.content) parts.push(payload.content);
-  for (const embed of payload.embeds || []) {
+  if (base.content) parts.push(base.content);
+  for (const embed of base.embeds || []) {
     if (embed?.description) parts.push(embed.description);
   }
   const users = extractMentionedUserIds(parts.join('\n')).filter((id) => allowedIds.has(id));
-  if (!users.length) return payload;
+  if (!users.length) return base;
 
   return {
-    ...payload,
+    ...base,
     allowedMentions: { parse: [], users },
   };
 }
@@ -254,7 +312,7 @@ function createWebServer({
         ...SECURITY_HEADERS,
         'Content-Type': entry.type,
         'Content-Length': data.length,
-        'Cache-Control': 'no-cache',
+        'Cache-Control': 'no-store',
       });
       res.end(data);
     });
@@ -381,7 +439,27 @@ function createWebServer({
     if (pathname === '/api/autoreact' && method === 'GET') {
       sendJson(res, 200, {
         rules: autoReacter ? autoReacter.listRules() : [],
+        activity: autoReacter ? autoReacter.listActivity() : [],
       });
+      return;
+    }
+
+    if (pathname === '/api/autoreact/test' && method === 'POST') {
+      if (!autoReacter) {
+        sendJson(res, 503, { error: 'Auto reactions are not available on this bot.' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const text = typeof body.text === 'string' ? body.text : '';
+      if (!text.trim()) {
+        sendJson(res, 400, { error: 'Type a message to check.' });
+        return;
+      }
+      if (text.length > 2000) {
+        sendJson(res, 400, { error: 'Message must be 2000 characters or fewer.' });
+        return;
+      }
+      sendJson(res, 200, { ok: true, matches: autoReacter.preview(text) });
       return;
     }
 
@@ -391,13 +469,10 @@ function createWebServer({
         return;
       }
       const body = await readJsonBody(req);
-      const userId = typeof body.userId === 'string' ? body.userId.trim() : String(body.userId ?? '').trim();
-      const emojiId = typeof body.emojiId === 'string' ? body.emojiId.trim() : String(body.emojiId ?? '').trim();
-      if (!/^\d{15,25}$/.test(userId) || !/^\d{15,25}$/.test(emojiId)) {
-        sendJson(res, 400, { error: 'User ID and emoji ID must be numeric Discord IDs.' });
-        return;
-      }
-
+      const rawUserId = String(body.userId ?? '').trim();
+      const userId = rawUserId ? extractNumericId(rawUserId) : '';
+      const emojiInput = String(body.emojiId ?? body.emoji ?? '').trim();
+      const emojiNumericId = extractNumericId(emojiInput);
       const keywordSource =
         typeof body.keyword === 'string'
           ? body.keyword
@@ -418,23 +493,41 @@ function createWebServer({
         });
         return;
       }
+      if (rawUserId && !userId) {
+        sendJson(res, 400, { error: 'User ID must be a numeric Discord ID.' });
+        return;
+      }
+      if (!emojiInput) {
+        sendJson(res, 400, { error: 'Paste an emoji ID, emoji name, or emoji mention.' });
+        return;
+      }
+      if (!userId && !keywords.length) {
+        sendJson(res, 400, {
+          error: 'Paste a numeric user ID, a trigger word, or both.',
+        });
+        return;
+      }
 
       let resolved = null;
       try {
-        resolved = await resolveEmojiById(client, emojiId);
+        resolved = emojiNumericId
+          ? await resolveEmojiById(client, emojiNumericId)
+          : await resolveEmojiByName(client, emojiInput);
       } catch {
         resolved = null;
       }
       if (!resolved) {
         sendJson(res, 400, {
-          error: 'Emoji ID not found. Add that emoji to the bot application or server first.',
+          error: emojiNumericId
+            ? 'Emoji ID not found. Add that emoji to the bot application or server first.'
+            : 'Emoji not found. Use a numeric emoji ID, <:name:ID>, or the name of a server or bot application emoji.',
         });
         return;
       }
 
       const result = autoReacter.addRule({
         userId,
-        emojiId,
+        emojiId: resolved.emojiId,
         emojiName: resolved.emojiName,
         animated: resolved.animated,
         keywords,
@@ -448,6 +541,7 @@ function createWebServer({
         added: result.added,
         rule: result.rule,
         rules: autoReacter.listRules(),
+        activity: autoReacter.listActivity(),
       });
       return;
     }
@@ -458,9 +552,9 @@ function createWebServer({
         return;
       }
       const body = await readJsonBody(req);
-      const userId = String(body.userId ?? '').trim();
-      const emojiId = String(body.emojiId ?? '').trim();
-      if (!userId || !emojiId) {
+      const userId = extractNumericId(body.userId);
+      const emojiId = extractNumericId(body.emojiId);
+      if (!emojiId || (body.userId !== undefined && String(body.userId).trim() && !userId)) {
         sendJson(res, 400, { error: 'Choose a rule to remove.' });
         return;
       }
@@ -469,7 +563,11 @@ function createWebServer({
         sendJson(res, 404, { error: 'That rule was not found (built-in rules cannot be removed).' });
         return;
       }
-      sendJson(res, 200, { ok: true, rules: autoReacter.listRules() });
+      sendJson(res, 200, {
+        ok: true,
+        rules: autoReacter.listRules(),
+        activity: autoReacter.listActivity(),
+      });
       return;
     }
 
@@ -540,7 +638,9 @@ function createWebServer({
           channel: { id: allowed.id, name: allowed.name },
           messageId: sent?.id || null,
           link,
-          ...(autoReacter ? { reacted: reacted.length } : {}),
+          ...(autoReacter
+            ? { reacted: reacted.length, activity: autoReacter.listActivity() }
+            : {}),
         });
       } catch (error) {
         if (!quiet) console.warn(`Web panel: could not send to #${allowed.name}:`, error.message);
@@ -626,9 +726,11 @@ module.exports = {
   PUBLIC_DIR,
   COOKIE_NAME,
   parseCookies,
+  extractNumericId,
   safeEqualText,
   parseColor,
   buildDiscordPayload,
+  linkRuleUserIds,
   addRuleMentionPermissions,
   listSendableChannels,
   createWebServer,

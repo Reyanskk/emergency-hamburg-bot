@@ -6,7 +6,7 @@
     <meta name="robots" content="noindex, nofollow" />
     <title>Server Messenger</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=1.12.0" />
   </head>
   <body>
     <main class="shell">
@@ -103,30 +103,28 @@
             <h2 id="autoreact-heading">Auto reactions</h2>
             <p class="muted small">
               When someone with a rule is pinged, or their trigger name is said in chat, the bot reacts with their emoji.
-              Paste a user ID and an emoji ID to add a rule; add a name too if you want it to react when someone says it.
+              Paste a user ID and an emoji ID (or emoji name) to add a rule, or use just a trigger name + emoji to react whenever that name is said.
+              To ping someone in a message, write <code>&lt;@USER_ID&gt;</code> or just paste their user ID.
             </p>
           </div>
 
-          <form id="autoreact-form" autocomplete="off" novalidate>
+          <form id="autoreact-form" class="rule-form" autocomplete="off" novalidate>
             <div class="field">
-              <label for="react-user-id">User ID</label>
+              <label for="react-user-id">User ID <span class="muted">(optional with a name)</span></label>
               <input
                 id="react-user-id"
                 name="react-user-id"
                 type="text"
-                inputmode="numeric"
-                placeholder="e.g. 1412818956158242906"
-                required
+                placeholder="e.g. 1412818956158242906 or <@1412818956158242906>"
               />
             </div>
             <div class="field">
-              <label for="react-emoji-id">Emoji ID</label>
+              <label for="react-emoji-id">Emoji ID, mention or name</label>
               <input
                 id="react-emoji-id"
                 name="react-emoji-id"
                 type="text"
-                inputmode="numeric"
-                placeholder="e.g. 1588530179804897395"
+                placeholder="e.g. 1588530179804897395, <:Kyro:1588530179804897395> or hamburg"
                 required
               />
             </div>
@@ -146,6 +144,27 @@
           </form>
 
           <ul id="autoreact-list" class="rule-list" aria-live="polite"></ul>
+
+          <div class="autoreact-test">
+            <h3>Check a message</h3>
+            <p class="muted small">Type what someone would say in chat to see which rules would react.</p>
+            <form id="autoreact-test-form" class="test-form" autocomplete="off" novalidate>
+              <input
+                id="autoreact-test-text"
+                name="autoreact-test-text"
+                type="text"
+                maxlength="2000"
+                placeholder="e.g. hey kyro"
+              />
+              <button id="autoreact-test-button" type="submit" class="ghost small-button">Check</button>
+            </form>
+            <p id="autoreact-test-result" class="muted small" role="status" hidden></p>
+          </div>
+
+          <details class="autoreact-activity">
+            <summary>Recent auto-reactions</summary>
+            <ul id="autoreact-activity" class="activity-list" aria-live="polite"></ul>
+          </details>
         </section>
 
         <p class="footnote muted small">
@@ -153,6 +172,6 @@
         </p>
       </section>
     </main>
-    <script src="/app.js"></script>
+    <script src="/app.js?v=1.12.0"></script>
   </body>
 </html>

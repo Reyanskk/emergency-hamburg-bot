@@ -290,6 +290,7 @@ function buildHelpEmbed() {
         value: [
           'Saying **kyro**, **rey** or **ted** (or pinging <@1412818956158242906>, <@1559498225973465102> or <@1576214254418137093>) reacts with the matching Kyro, Rey or ted emoji.',
           'Keywords are whole-word and case-insensitive; `<@id>` and `<@!id>` mentions both work, and each matching reaction is added once per message.',
+          'More rules can be added from the web panel (user ID or trigger name + an emoji).',
         ].join('\n'),
       },
     ],

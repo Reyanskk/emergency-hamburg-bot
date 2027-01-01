@@ -110,6 +110,20 @@ test('addRuleMentionPermissions allows only configured rule user mentions', () =
   const unchanged = addRuleMentionPermissions(payload, ['1559498225973465102']);
   assert.deepEqual(unchanged.allowedMentions, { parse: [] });
 
+  const bare = addRuleMentionPermissions(
+    { content: 'ping 1412818956158242906 now', allowedMentions: { parse: [] } },
+    ['1412818956158242906'],
+  );
+  assert.equal(bare.content, 'ping <@1412818956158242906> now');
+  assert.deepEqual(bare.allowedMentions, { parse: [], users: ['1412818956158242906'] });
+
+  const alreadyMentioned = addRuleMentionPermissions(
+    { content: 'ping <@!1412818956158242906> now', allowedMentions: { parse: [] } },
+    ['1412818956158242906'],
+  );
+  assert.equal(alreadyMentioned.content, 'ping <@!1412818956158242906> now');
+  assert.deepEqual(alreadyMentioned.allowedMentions, { parse: [], users: ['1412818956158242906'] });
+
   const everyone = addRuleMentionPermissions(
     { content: '@everyone <@&123456789012345678>', allowedMentions: { parse: [] } },
     ['1412818956158242906'],
@@ -589,13 +603,15 @@ test('autoreact endpoints list, add with keyword, and remove custom rules', asyn
   const reacter = createAutoReacter({ rules: [] });
   await withServer(
     async ({ base, fake }) => {
+      const kyroEmoji = { id: '1588530179804897395', name: 'Kyro', animated: false };
       fake.client.application = {
         emojis: {
           cache: new Map(),
-          fetch: async (id) =>
-            id === '1588530179804897395'
-              ? { id, name: 'Kyro', animated: false }
-              : Promise.reject(new Error('Unknown Emoji')),
+          fetch: async (id) => {
+            if (!id) return new Map([[kyroEmoji.id, kyroEmoji]]);
+            if (id === kyroEmoji.id) return kyroEmoji;
+            throw new Error('Unknown Emoji');
+          },
         },
       };
 
@@ -613,6 +629,28 @@ test('autoreact endpoints list, add with keyword, and remove custom rules', asyn
       });
       assert.equal(badIds.res.status, 400);
 
+      const nothingToMatch = await postJson(base, '/api/autoreact', cookie, {
+        userId: '',
+        emojiId: '1588530179804897395',
+      });
+      assert.equal(nothingToMatch.res.status, 400);
+      assert.match(nothingToMatch.data.error, /user ID, a trigger word, or both/);
+
+      const keywordOnly = await postJson(base, '/api/autoreact', cookie, {
+        userId: '',
+        emojiId: '1588530179804897395',
+        keyword: 'kyro',
+      });
+      assert.equal(keywordOnly.res.status, 200);
+      assert.equal(keywordOnly.data.rule.userId, '');
+      assert.deepEqual(keywordOnly.data.rule.keywords, ['kyro']);
+      const removedKeywordOnly = await postJson(base, '/api/autoreact/remove', cookie, {
+        userId: '',
+        emojiId: '1588530179804897395',
+      });
+      assert.equal(removedKeywordOnly.res.status, 200);
+      assert.deepEqual(removedKeywordOnly.data.rules, []);
+
       const missingEmoji = await postJson(base, '/api/autoreact', cookie, {
         userId: '1412818956158242906',
         emojiId: '1500000000000000099',
@@ -626,6 +664,47 @@ test('autoreact endpoints list, add with keyword, and remove custom rules', asyn
         keyword: 'a,b,c,d,e,f',
       });
       assert.equal(tooManyKeywords.res.status, 400);
+
+      const wrappedIds = await postJson(base, '/api/autoreact', cookie, {
+        userId: '<@!1412818956158242906>',
+        emojiId: '<:Kyro:1588530179804897395>',
+        keyword: 'Kyro, ky',
+      });
+      assert.equal(wrappedIds.res.status, 200);
+      assert.equal(wrappedIds.data.added, true);
+      assert.equal(wrappedIds.data.rule.builtIn, false);
+      assert.equal(wrappedIds.data.rule.emojiName, 'Kyro');
+      assert.deepEqual(wrappedIds.data.rule.keywords, ['Kyro', 'ky']);
+      assert.equal(wrappedIds.data.rules.length, 1);
+
+      await postJson(base, '/api/autoreact/remove', cookie, {
+        userId: '1412818956158242906',
+        emojiId: '1588530179804897395',
+      });
+
+      const nameEmoji = await postJson(base, '/api/autoreact', cookie, {
+        userId: '842767917854359594',
+        emojiId: 'kyro',
+        keyword: 'hamza',
+      });
+      assert.equal(nameEmoji.res.status, 200);
+      assert.equal(nameEmoji.data.rule.emojiId, '1588530179804897395');
+      assert.equal(nameEmoji.data.rule.userId, '842767917854359594');
+      assert.deepEqual(nameEmoji.data.rule.keywords, ['hamza']);
+      assert.equal(Array.isArray(nameEmoji.data.activity), true);
+
+      const check = await postJson(base, '/api/autoreact/test', cookie, {
+        text: 'hey <@842767917854359594> and hamza',
+      });
+      assert.equal(check.res.status, 200);
+      assert.deepEqual(
+        check.data.matches.map((match) => match.emojiId),
+        ['1588530179804897395'],
+      );
+      await postJson(base, '/api/autoreact/remove', cookie, {
+        userId: '842767917854359594',
+        emojiId: '1588530179804897395',
+      });
 
       const added = await postJson(base, '/api/autoreact', cookie, {
         userId: '1412818956158242906',
@@ -709,6 +788,8 @@ test('web send allows configured user pings and triggers the matching reaction',
         users: ['1412818956158242906'],
       });
       assert.deepEqual(reacted, ['<:Kyro:1588530179804897395>']);
+      assert.equal(ping.data.activity[0].source, 'web');
+      assert.equal(ping.data.activity[0].matched[0].ok, true);
 
       const keyword = await postJson(base, '/api/send', cookie, {
         channelId: '555',
