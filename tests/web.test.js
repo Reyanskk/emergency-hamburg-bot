@@ -9,10 +9,12 @@ const {
   safeEqualText,
   parseColor,
   buildDiscordPayload,
+  addRuleMentionPermissions,
   listSendableChannels,
   createWebServer,
   startWebServer,
 } = require('../web');
+const { createAutoReacter } = require('../autoreact');
 
 // ---------------------------------------------------------------------------
 // Pure helpers
@@ -90,6 +92,29 @@ test('buildDiscordPayload allows title-only embeds and rejects invalid embed inp
     true,
   );
   assert.equal(buildDiscordPayload({ content: 'x'.repeat(2001), embed: true, embedTitle: 'T' }).ok, false);
+});
+
+test('addRuleMentionPermissions allows only configured rule user mentions', () => {
+  const payload = { content: 'hey <@1412818956158242906> and <@999999999999999999>', allowedMentions: { parse: [] } };
+  const updated = addRuleMentionPermissions(payload, ['1412818956158242906']);
+  assert.deepEqual(updated.allowedMentions, { parse: [], users: ['1412818956158242906'] });
+  assert.equal(payload.allowedMentions.users, undefined);
+
+  const embedPayload = {
+    embeds: [{ description: 'ping <@!1412818956158242906>', title: 'Hi' }],
+    allowedMentions: { parse: [] },
+  };
+  const updatedEmbed = addRuleMentionPermissions(embedPayload, ['1412818956158242906']);
+  assert.deepEqual(updatedEmbed.allowedMentions, { parse: [], users: ['1412818956158242906'] });
+
+  const unchanged = addRuleMentionPermissions(payload, ['1559498225973465102']);
+  assert.deepEqual(unchanged.allowedMentions, { parse: [] });
+
+  const everyone = addRuleMentionPermissions(
+    { content: '@everyone <@&123456789012345678>', allowedMentions: { parse: [] } },
+    ['1412818956158242906'],
+  );
+  assert.deepEqual(everyone.allowedMentions, { parse: [] });
 });
 
 // ---------------------------------------------------------------------------
@@ -558,6 +583,147 @@ test('static assets are served with security headers and CSP', async () => {
     });
     assert.equal(wrongMethodAuthed.status, 404);
   });
+});
+
+test('autoreact endpoints list, add with keyword, and remove custom rules', async () => {
+  const reacter = createAutoReacter({ rules: [] });
+  await withServer(
+    async ({ base, fake }) => {
+      fake.client.application = {
+        emojis: {
+          cache: new Map(),
+          fetch: async (id) =>
+            id === '1588530179804897395'
+              ? { id, name: 'Kyro', animated: false }
+              : Promise.reject(new Error('Unknown Emoji')),
+        },
+      };
+
+      const unauth = await fetch(`${base}/api/autoreact`);
+      assert.equal(unauth.status, 401);
+
+      const { cookie } = await login(base);
+      const initial = await fetch(`${base}/api/autoreact`, { headers: { Cookie: cookie } });
+      assert.equal(initial.status, 200);
+      assert.deepEqual((await initial.json()).rules, []);
+
+      const badIds = await postJson(base, '/api/autoreact', cookie, {
+        userId: 'abc',
+        emojiId: '1588530179804897395',
+      });
+      assert.equal(badIds.res.status, 400);
+
+      const missingEmoji = await postJson(base, '/api/autoreact', cookie, {
+        userId: '1412818956158242906',
+        emojiId: '1500000000000000099',
+      });
+      assert.equal(missingEmoji.res.status, 400);
+      assert.match(missingEmoji.data.error, /Emoji ID not found/);
+
+      const tooManyKeywords = await postJson(base, '/api/autoreact', cookie, {
+        userId: '1412818956158242906',
+        emojiId: '1588530179804897395',
+        keyword: 'a,b,c,d,e,f',
+      });
+      assert.equal(tooManyKeywords.res.status, 400);
+
+      const added = await postJson(base, '/api/autoreact', cookie, {
+        userId: '1412818956158242906',
+        emojiId: '1588530179804897395',
+        keyword: 'Kyro, ky',
+      });
+      assert.equal(added.res.status, 200);
+      assert.equal(added.data.added, true);
+      assert.equal(added.data.rule.builtIn, false);
+      assert.equal(added.data.rule.emojiName, 'Kyro');
+      assert.deepEqual(added.data.rule.keywords, ['Kyro', 'ky']);
+      assert.equal(added.data.rules.length, 1);
+
+      const duplicate = await postJson(base, '/api/autoreact', cookie, {
+        userId: '1412818956158242906',
+        emojiId: '1588530179804897395',
+        keyword: 'Kyro',
+      });
+      assert.equal(duplicate.res.status, 200);
+      assert.equal(duplicate.data.added, false);
+      assert.equal(duplicate.data.rules.length, 1);
+
+      const removed = await postJson(base, '/api/autoreact/remove', cookie, {
+        userId: '1412818956158242906',
+        emojiId: '1588530179804897395',
+      });
+      assert.equal(removed.res.status, 200);
+      assert.deepEqual(removed.data.rules, []);
+
+      const removeAgain = await postJson(base, '/api/autoreact/remove', cookie, {
+        userId: '1412818956158242906',
+        emojiId: '1588530179804897395',
+      });
+      assert.equal(removeAgain.res.status, 404);
+    },
+    { autoReacter: reacter },
+  );
+});
+
+test('web send allows configured user pings and triggers the matching reaction', async () => {
+  const rules = [
+    {
+      userId: '1412818956158242906',
+      emojiId: '1588530179804897395',
+      emojiName: 'Kyro',
+      animated: false,
+      keywords: ['kyro'],
+    },
+  ];
+  const reacter = createAutoReacter({ rules });
+
+  await withServer(
+    async ({ base, fake }) => {
+      const reacted = [];
+      const guild = fake.client.guilds.cache.get('111');
+      const channel = fake.client.channels.cache.get('555');
+      channel.send = async (payload) => {
+        fake.sent.push({ channelId: '555', payload });
+        return {
+          id: '999',
+          content: payload.content || '',
+          embeds: payload.embeds || [],
+          author: { bot: true },
+          guild,
+          async react(emoji) {
+            reacted.push(emoji);
+            return emoji;
+          },
+        };
+      };
+
+      const { cookie } = await login(base);
+      const ping = await postJson(base, '/api/send', cookie, {
+        channelId: '555',
+        content: 'hey <@1412818956158242906> and @everyone',
+      });
+      assert.equal(ping.res.status, 200);
+      assert.equal(ping.data.reacted, 1);
+      assert.deepEqual(fake.sent[0].payload.allowedMentions, {
+        parse: [],
+        users: ['1412818956158242906'],
+      });
+      assert.deepEqual(reacted, ['<:Kyro:1588530179804897395>']);
+
+      const keyword = await postJson(base, '/api/send', cookie, {
+        channelId: '555',
+        content: 'hello Kyro!',
+      });
+      assert.equal(keyword.res.status, 200);
+      assert.equal(keyword.data.reacted, 1);
+      assert.deepEqual(fake.sent[1].payload.allowedMentions, { parse: [] });
+      assert.deepEqual(reacted, [
+        '<:Kyro:1588530179804897395>',
+        '<:Kyro:1588530179804897395>',
+      ]);
+    },
+    { autoReacter: reacter, minSendGapMs: 0 },
+  );
 });
 
 test('startWebServer skips when no port is given and starts/listens when a port is given', async () => {

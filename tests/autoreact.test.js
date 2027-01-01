@@ -2,12 +2,16 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 const {
   extractMentionedUserIds,
   textContainsKeyword,
   formatCustomEmoji,
   resolveRuleEmoji,
+  resolveEmojiById,
   matchAutoReactions,
   createAutoReacter,
 } = require('../autoreact');
@@ -244,8 +248,113 @@ test('a failed reaction is logged and does not stop the other reaction', async (
   assert.match(warnings[0], /Missing Permissions/);
 });
 
-test('config exposes the two auto-reaction mappings', () => {
+test('config exposes the configured auto-reaction mappings', () => {
   const config = require('../config');
   assert.equal(config.autoReactions.enabled, true);
   assert.deepEqual(config.autoReactions.rules, RULES);
+});
+
+test('custom rules can be added, persisted and removed', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoreact-test-'));
+  const dataFile = path.join(dir, 'autoreactions.json');
+  try {
+    const reacter = createAutoReacter({ rules: RULES, dataFile });
+    const added = reacter.addRule({
+      userId: '1500000000000000001',
+      emojiId: '1500000000000000002',
+      emojiName: 'custom',
+      animated: false,
+    });
+    assert.equal(added.ok, true);
+    assert.equal(added.added, true);
+    assert.equal(added.rule.builtIn, false);
+
+    const duplicate = reacter.addRule({
+      userId: '1500000000000000001',
+      emojiId: '1500000000000000002',
+      emojiName: 'custom',
+    });
+    assert.equal(duplicate.added, false);
+
+    const listed = reacter.listRules();
+    assert.equal(listed.some((r) => r.userId === '1500000000000000001' && !r.builtIn), true);
+    assert.equal(listed.some((r) => r.builtIn), true);
+
+    const message = fakeMessage('hello <@1500000000000000001>');
+    await reacter.handleMessage(message);
+    assert.deepEqual(message.reactions, ['<:custom:1500000000000000002>']);
+
+    const reloaded = createAutoReacter({ rules: RULES, dataFile });
+    const fromDisk = fakeMessage('<@1500000000000000001>');
+    await reloaded.handleMessage(fromDisk);
+    assert.deepEqual(fromDisk.reactions, ['<:custom:1500000000000000002>']);
+
+    assert.equal(reloaded.removeRule({ userId: '1500000000000000001', emojiId: '1500000000000000002' }), true);
+    assert.equal(reloaded.removeRule({ userId: '1500000000000000001', emojiId: '1500000000000000002' }), false);
+    const afterRemove = fakeMessage('<@1500000000000000001>');
+    await reloaded.handleMessage(afterRemove);
+    assert.deepEqual(afterRemove.reactions, []);
+
+    assert.equal(
+      reacter.removeRule({ userId: RULES[0].userId, emojiId: RULES[0].emojiId }),
+      false,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('resolveEmojiById finds guild and application emojis', async () => {
+  const appEmoji = { id: '1500000000000000003', name: 'appmoji', animated: true };
+  const fetched = [];
+  const client = {
+    guilds: { cache: new Map() },
+    application: {
+      emojis: {
+        cache: new Map(),
+        fetch: async (id) => {
+          fetched.push(id);
+          if (id === appEmoji.id) return appEmoji;
+          throw new Error('Unknown emoji');
+        },
+      },
+    },
+  };
+  const resolved = await resolveEmojiById(client, appEmoji.id);
+  assert.deepEqual(resolved, {
+    emojiId: appEmoji.id,
+    emojiName: 'appmoji',
+    animated: true,
+  });
+  assert.deepEqual(fetched, [appEmoji.id]);
+
+  const guildEmoji = { id: '1500000000000000004', name: 'guildmoji', animated: false };
+  const guild = { emojis: { cache: new Map([[guildEmoji.id, guildEmoji]]) } };
+  const guildClient = { guilds: { cache: new Map([['1', guild]]) } };
+  assert.deepEqual(await resolveEmojiById(guildClient, guildEmoji.id), {
+    emojiId: guildEmoji.id,
+    emojiName: 'guildmoji',
+    animated: false,
+  });
+
+  assert.equal(await resolveEmojiById(client, 'not-an-id'), null);
+  assert.equal(await resolveEmojiById(client, '1500000000000000099'), null);
+});
+
+test('web-sent bot messages and embed text can trigger reactions', async () => {
+  const reacter = createAutoReacter({ rules: RULES });
+
+  const botMessage = fakeMessage('<@1412818956158242906>', { author: { bot: true } });
+  await reacter.handleMessage(botMessage);
+  assert.deepEqual(botMessage.reactions, []);
+
+  const webMessage = fakeMessage('<@1412818956158242906>', { author: { bot: true } });
+  await reacter.handleMessage(webMessage, { allowBot: true });
+  assert.deepEqual(webMessage.reactions, ['<:Kyro:1588530179804897395>']);
+
+  const embedMessage = fakeMessage('', {
+    embeds: [{ title: 'Announcement', description: 'hey kyro!' }],
+  });
+  await reacter.handleMessage(embedMessage);
+  assert.deepEqual(embedMessage.reactions, ['<:Kyro:1588530179804897395>']);
 });

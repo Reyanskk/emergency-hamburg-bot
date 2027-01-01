@@ -98,8 +98,58 @@
           </div>
         </form>
 
+        <section class="card autoreact" aria-labelledby="autoreact-heading">
+          <div>
+            <h2 id="autoreact-heading">Auto reactions</h2>
+            <p class="muted small">
+              When someone with a rule is pinged, or their trigger name is said in chat, the bot reacts with their emoji.
+              Paste a user ID and an emoji ID to add a rule; add a name too if you want it to react when someone says it.
+            </p>
+          </div>
+
+          <form id="autoreact-form" autocomplete="off" novalidate>
+            <div class="field">
+              <label for="react-user-id">User ID</label>
+              <input
+                id="react-user-id"
+                name="react-user-id"
+                type="text"
+                inputmode="numeric"
+                placeholder="e.g. 1412818956158242906"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="react-emoji-id">Emoji ID</label>
+              <input
+                id="react-emoji-id"
+                name="react-emoji-id"
+                type="text"
+                inputmode="numeric"
+                placeholder="e.g. 1588530179804897395"
+                required
+              />
+            </div>
+            <div class="field field-wide">
+              <label for="react-keyword">Name / trigger word <span class="muted">(optional)</span></label>
+              <input
+                id="react-keyword"
+                name="react-keyword"
+                type="text"
+                maxlength="200"
+                placeholder="e.g. Kyro — reacts when someone says this in chat"
+              />
+            </div>
+            <p id="autoreact-error" class="error" role="alert" hidden></p>
+            <p id="autoreact-success" class="success" role="status" hidden></p>
+            <button id="autoreact-add" type="submit" class="primary">Add rule</button>
+          </form>
+
+          <ul id="autoreact-list" class="rule-list" aria-live="polite"></ul>
+        </section>
+
         <p class="footnote muted small">
-          Messages are sent by the bot account. Mentions are disabled. You can send up to 20 messages per minute.
+          Messages are sent by the bot account. Mentions are enabled only for users with an auto-reaction rule. You can send up to 20 messages per minute.
         </p>
       </section>
     </main>

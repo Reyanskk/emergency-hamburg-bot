@@ -116,14 +116,15 @@ The bot can also serve a small **password-protected website** that lets you send
 
 - The page is only reachable while the bot is running. On Wispbyte **free** servers, the server must be running through the Wispbyte console; if it stops, the panel goes down with it.
 - The panel lists only **text/announcement** channels where the bot has **View Channel** and **Send Messages**. If a channel is missing from the dropdown, check the bot's permissions there (the bot has Administrator on this server, so all text channels should appear).
-- Message limits: up to 2000 characters, embed title up to 256, about 1 message per second and 20 per minute per login. Mentions are disabled.
+- Message limits: up to 2000 characters, embed title up to 256, about 1 message per second and 20 per minute per login. Mentions of users with an auto-reaction rule are allowed; all other mentions stay disabled.
+- **Auto reactions section:** paste a user ID + emoji ID (optionally a name/trigger word) and click **Add rule**. Pinging that user — or saying the trigger name in chat — makes the bot react. Custom rules are saved in `data/autoreactions.json` and can be removed in the panel; built-in rules are listed but not removable.
 - Use a long password; there is no username. Login is rate-limited after 8 wrong attempts per 10 minutes.
 
 ## 5. Verify
 
 1. The console should show `Logged in as <bot name>`, `Bot presence: online — Watching Emergency Hamburg | /promote` (or your custom presence) and `Registered 12 slash commands in guild <GUILD_ID>`.
    If the web panel is configured, it should also show `Web panel listening on http://localhost:<WEB_PORT>`.
-2. Run `/version` in the server — it should show **v1.10.0**.
+2. Run `/version` in the server — it should show **v1.11.0**.
 3. Run `/setup run` (Manage Server). It should report:
    - rank roles linked (nothing created for ranks/divisions),
    - the six infraction roles **Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3** linked/created in red (`#DC2626`).
@@ -138,6 +139,7 @@ The bot can also serve a small **password-protected website** that lets you send
 8. Rank prefixes: run **`/syncprefix`** (Manage Server) → ranked members get `PREFIX | Name` nicknames (`SV | Name`, `ASV | Name`, `HADM | Name`, `TMOD | Name`, etc.), and stale prefixes are removed from members without a rank. `/promote`, `/demote` and accepting an application update the nickname automatically. If some members are skipped, the summary explains why (server owner, role above the bot, or missing **Manage Nicknames**).
 9. Server Start Ups: as staff, run **`/ssu users:2`** → a **🟢 Session Poll** appears in `📣・staff-sub-announcement` with you as **Session Host** and an **Attend** button. Click **Attend** (the counter shows `1 / 2`; click again to remove your vote), then have a second staff member click **Attend** to fill the poll → the button disables, the poll channel pings both attendees to join in-game, and `🎉・server-start-up` gets a message pinging **only the SSU Ping role** (no attendee pings or attendee count there). A second `/ssu` is refused while one poll is still open.
 10. Auto reactions: sending a message that says **kyro** (or pings user `1412818956158242906`) → the bot reacts with the **Kyro** emoji; **rey** (or ping `1559498225973465102`) → **Rey** emoji; **ted** (or ping `1576214254418137093`) → **ted** emoji. Keywords are whole-word and case-insensitive (so `storey` and `teddy` do not trigger); both `<@id>` and `<@!id>` mentions work, and multiple matches in one message add each reaction once. Bot messages and DMs are ignored.
+11. Web panel auto reactions: open the web panel → **Auto reactions** → paste a user ID and emoji ID (optionally a name/trigger word) → **Add rule**. Send a message from the panel pinging that user (`<@USER_ID>`) → the user is pinged, the bot reacts with that emoji, and the rule appears in the list with a **Remove** button. Test removing it and confirm the rule is gone after a bot restart (saved in `data/autoreactions.json`).
 
 ## Troubleshooting
 

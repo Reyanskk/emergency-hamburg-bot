@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
+const { extractMentionedUserIds, resolveEmojiById } = require('./autoreact');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const COOKIE_NAME = 'eh_panel';
@@ -100,6 +101,28 @@ function buildDiscordPayload(body = {}) {
   return { ok: true, payload: { embeds: [embed], allowedMentions: { parse: [] } } };
 }
 
+// Web messages normally disable all mentions. Allow only user mentions for
+// members who have an auto-reaction rule, so those pings notify and trigger
+// their configured reaction (roles/@everyone stay disabled).
+function addRuleMentionPermissions(payload, ruleUserIds = []) {
+  if (!payload) return payload;
+  const allowedIds = new Set((ruleUserIds || []).map((id) => String(id)));
+  if (!allowedIds.size) return payload;
+
+  const parts = [];
+  if (payload.content) parts.push(payload.content);
+  for (const embed of payload.embeds || []) {
+    if (embed?.description) parts.push(embed.description);
+  }
+  const users = extractMentionedUserIds(parts.join('\n')).filter((id) => allowedIds.has(id));
+  if (!users.length) return payload;
+
+  return {
+    ...payload,
+    allowedMentions: { parse: [], users },
+  };
+}
+
 function listSendableChannels(client, guildId = '') {
   const guilds = client && client.guilds && client.guilds.cache ? [...client.guilds.cache.values()] : [];
   const allowedGuilds = guildId ? guilds.filter((guild) => String(guild.id) === String(guildId)) : guilds;
@@ -185,6 +208,7 @@ function createWebServer({
   client,
   password = '',
   guildId = '',
+  autoReacter = null,
   sessionTtlMs = SESSION_TTL_MS,
   loginWindowMs = LOGIN_WINDOW_MS,
   maxLoginFailures = MAX_LOGIN_FAILURES,
@@ -354,6 +378,101 @@ function createWebServer({
       return;
     }
 
+    if (pathname === '/api/autoreact' && method === 'GET') {
+      sendJson(res, 200, {
+        rules: autoReacter ? autoReacter.listRules() : [],
+      });
+      return;
+    }
+
+    if (pathname === '/api/autoreact' && method === 'POST') {
+      if (!autoReacter) {
+        sendJson(res, 503, { error: 'Auto reactions are not available on this bot.' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const userId = typeof body.userId === 'string' ? body.userId.trim() : String(body.userId ?? '').trim();
+      const emojiId = typeof body.emojiId === 'string' ? body.emojiId.trim() : String(body.emojiId ?? '').trim();
+      if (!/^\d{15,25}$/.test(userId) || !/^\d{15,25}$/.test(emojiId)) {
+        sendJson(res, 400, { error: 'User ID and emoji ID must be numeric Discord IDs.' });
+        return;
+      }
+
+      const keywordSource =
+        typeof body.keyword === 'string'
+          ? body.keyword
+          : typeof body.name === 'string'
+            ? body.name
+            : '';
+      const keywords = [
+        ...new Set(
+          keywordSource
+            .split(',')
+            .map((entry) => entry.trim())
+            .filter(Boolean),
+        ),
+      ];
+      if (keywords.length > 5 || keywords.some((entry) => entry.length > 64)) {
+        sendJson(res, 400, {
+          error: 'Use up to 5 trigger words, each 64 characters or fewer.',
+        });
+        return;
+      }
+
+      let resolved = null;
+      try {
+        resolved = await resolveEmojiById(client, emojiId);
+      } catch {
+        resolved = null;
+      }
+      if (!resolved) {
+        sendJson(res, 400, {
+          error: 'Emoji ID not found. Add that emoji to the bot application or server first.',
+        });
+        return;
+      }
+
+      const result = autoReacter.addRule({
+        userId,
+        emojiId,
+        emojiName: resolved.emojiName,
+        animated: resolved.animated,
+        keywords,
+      });
+      if (!result.ok) {
+        sendJson(res, 400, { error: result.error || 'Could not add that rule.' });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        added: result.added,
+        rule: result.rule,
+        rules: autoReacter.listRules(),
+      });
+      return;
+    }
+
+    if (pathname === '/api/autoreact/remove' && method === 'POST') {
+      if (!autoReacter) {
+        sendJson(res, 503, { error: 'Auto reactions are not available on this bot.' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const userId = String(body.userId ?? '').trim();
+      const emojiId = String(body.emojiId ?? '').trim();
+      if (!userId || !emojiId) {
+        sendJson(res, 400, { error: 'Choose a rule to remove.' });
+        return;
+      }
+      const removed = autoReacter.removeRule({ userId, emojiId });
+      if (!removed) {
+        sendJson(res, 404, { error: 'That rule was not found (built-in rules cannot be removed).' });
+        return;
+      }
+      sendJson(res, 200, { ok: true, rules: autoReacter.listRules() });
+      return;
+    }
+
     if (pathname === '/api/send' && method === 'POST') {
       const now = Date.now();
       const history = (sendHistory.get(session.token) || []).filter(
@@ -397,9 +516,22 @@ function createWebServer({
       }
 
       try {
-        const sent = await channel.send(built.payload);
+        let payload = built.payload;
+        if (autoReacter) {
+          const ruleUserIds = autoReacter.listRules().map((rule) => rule.userId);
+          payload = addRuleMentionPermissions(payload, ruleUserIds);
+        }
+        const sent = await channel.send(payload);
         history.push(now);
         sendHistory.set(session.token, history);
+        let reacted = [];
+        if (autoReacter && sent) {
+          try {
+            reacted = await autoReacter.handleMessage(sent, { allowBot: true });
+          } catch (error) {
+            if (!quiet) console.warn('Auto-reaction after web send failed:', error.message || error);
+          }
+        }
         const link = sent?.id
           ? `https://discord.com/channels/${allowed.guildId}/${allowed.id}/${sent.id}`
           : null;
@@ -408,6 +540,7 @@ function createWebServer({
           channel: { id: allowed.id, name: allowed.name },
           messageId: sent?.id || null,
           link,
+          ...(autoReacter ? { reacted: reacted.length } : {}),
         });
       } catch (error) {
         if (!quiet) console.warn(`Web panel: could not send to #${allowed.name}:`, error.message);
@@ -496,6 +629,7 @@ module.exports = {
   safeEqualText,
   parseColor,
   buildDiscordPayload,
+  addRuleMentionPermissions,
   listSendableChannels,
   createWebServer,
   startWebServer,

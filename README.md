@@ -7,7 +7,7 @@ A Discord bot for the **Emergency Hamburg** server that runs the staff rank chai
 - `/setup run` links the **existing** rank and division roles (nothing is created for them) and creates or recolours any missing infraction roles in the same red.
 - `/rank`, `/ranks`, `/help`, `/ping`, `/version`.
 - **Staff applications** — `/apply setup` posts an **Apply Now** panel in `#become-staff`. Clicking it opens a private channel where the bot asks 10 questions one at a time; the finished application is posted to `#staff-applications` for Ownership. `/apply cancel` cancels an open application.
-- **Auto reactions** — saying **kyro** (or pinging user `1412818956158242906`) makes the bot react with the **Kyro** emoji (`1588530179804897395`); saying **rey** (or pinging user `1559498225973465102`) reacts with the **Rey** emoji (`1588529775926841385`); saying **ted** (or pinging user `1576214254418137093`) reacts with the **ted** emoji (`1588538211918155819`). Keywords are whole-word and case-insensitive (so `storey` and `teddy` do not trigger); both `<@id>` and `<@!id>` mentions work, and every matching reaction is added once per message.
+- **Auto reactions** — saying **kyro** (or pinging user `1412818956158242906`) makes the bot react with the **Kyro** emoji (`1588530179804897395`); saying **rey** (or pinging user `1559498225973465102`) reacts with the **Rey** emoji (`1588529775926841385`); saying **ted** (or pinging user `1576214254418137093`) reacts with the **ted** emoji (`1588538211918155819`). Keywords are whole-word and case-insensitive (so `storey` and `teddy` do not trigger); both `<@id>` and `<@!id>` mentions work, and every matching reaction is added once per message. More rules can be added from the web panel by pasting a user ID + emoji ID (plus an optional trigger name) — see *Web panel* below.
 - **Optional web panel** — a small password-protected page hosted by the bot process (e.g. on your free Wispbyte subdomain) to send messages or embeds as the bot to **any** channel in the server. It only starts when `WEB_PORT` and `WEB_PASSWORD` are set.
 
 The rank roles and division roles are already in the server — the bot only links to them. If you are deploying fresh, see **[DEPLOY-WISPBYTE.md](DEPLOY-WISPBYTE.md)**.
@@ -165,7 +165,8 @@ An **optional** mini website served by the same bot process. Open it in a browse
 - **Optional:** it starts only when **both** `WEB_PORT` and `WEB_PASSWORD` are set. Without them the bot runs exactly as before.
 - **Password-protected:** login with `WEB_PASSWORD`; the session is an `HttpOnly`, `SameSite=Strict` cookie (plus `Secure` behind HTTPS proxies). Wrong passwords are rate-limited (8 failures per 10 minutes per IP).
 - **Channel list:** only **text/announcement** channels in `GUILD_ID` (or every server the bot is in if `GUILD_ID` is not set) where the bot has **View Channel** and **Send Messages** are offered. Channels it cannot post in are hidden; sending to any other channel is rejected server-side.
-- **Message rules:** plain text up to 2000 characters, or an embed with optional title (≤256), color (hex) and the message as description. Mentions are disabled (`allowedMentions: { parse: [] }`) so messages never ping `@everyone` or roles.
+- **Message rules:** plain text up to 2000 characters, or an embed with optional title (≤256), color (hex) and the message as description. Mentions stay disabled (`allowedMentions: { parse: [] }`) except for users who have an auto-reaction rule, so configured pings notify and trigger their reaction while `@everyone` and roles stay blocked.
+- **Auto-reaction rules:** the panel has an **Auto reactions** section. Paste a **User ID** and **Emoji ID** (from a server emoji or one of the bot's application emojis) and optionally a **name/trigger word** (comma-separated for up to 5 words). The bot then reacts when that user is pinged or that name is said in chat — including messages sent from the panel. Custom rules are saved in `data/autoreactions.json`; built-in rules are shown but cannot be removed. Removing a custom rule stops future reactions.
 - **Rate limits:** about one message per second and at most 20 messages per minute per login session.
 - **Security headers:** strict CSP (`default-src 'self'`), no inline scripts, no framing, no caching of API responses. No new dependencies — built with Node's `http`, `fs` and `crypto`.
 - **Result:** after sending, the panel shows a link to the message in Discord.
@@ -183,6 +184,9 @@ An **optional** mini website served by the same bot process. Open it in a browse
 | `POST /api/logout` | Ends the session |
 | `GET /api/channels` | List of sendable channels (login required) |
 | `POST /api/send` | `{ channelId, content, embed?, embedTitle?, embedColor? }` (login required) |
+| `GET /api/autoreact` | List built-in and custom auto-reaction rules (login required) |
+| `POST /api/autoreact` | `{ userId, emojiId, keyword? }` — resolve the emoji and add a custom rule (login required) |
+| `POST /api/autoreact/remove` | `{ userId, emojiId }` — remove a custom rule (login required) |
 
 ---
 
@@ -282,7 +286,7 @@ If a rank or division role is missing, `/setup run` lists it. Create it in **Ser
 | `SSU_START_CHANNEL_ID` / `SSU_START_CHANNEL_NAME` | optional | Where the start message is posted when the poll fills; default name `server-start-up` (matches `🎉・server-start-up`) |
 | `SSU_PING_ROLE_ID` / `SSU_PING_ROLE_NAME` | optional | Role pinged in the start message; default name `SSU Ping` |
 | `SSU_HOST_ROLE_NAMES` | optional | Comma-separated extra role names allowed to host `/ssu` (in addition to staff ranks, Staff Team and Manage permissions) |
-| `DATA_DIR` | optional | Folder for `data/roles.json`, `data/applications.json`, `data/names.json` and `data/ssu.json`; defaults to `./data` |
+| `DATA_DIR` | optional | Folder for `data/roles.json`, `data/applications.json`, `data/names.json`, `data/ssu.json` and `data/autoreactions.json`; defaults to `./data` |
 | `WEB_PORT` | optional | Port for the web panel (e.g. the port from Wispbyte's server Address). Falls back to `PORT` / `SERVER_PORT`. Panel starts only if a port **and** password are set |
 | `WEB_PASSWORD` | optional | Password to log in to the web panel. Required for the panel to start |
 | `WEB_HOST` | optional | Bind address for the web panel; default `0.0.0.0` |

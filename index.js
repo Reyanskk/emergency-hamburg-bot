@@ -1,5 +1,6 @@
 'use strict';
 
+const path = require('path');
 const {
   Client,
   GatewayIntentBits,
@@ -56,6 +57,7 @@ async function startWebPanel(readyClient) {
       host: config.web.host,
       password: config.web.password,
       guildId: config.guildId,
+      autoReacter,
     });
   } catch (error) {
     console.warn('Web panel failed to start:', error.message || error);
@@ -2094,6 +2096,7 @@ async function start() {
 
   autoReacter = createAutoReacter({
     rules: config.autoReactions.rules,
+    dataFile: path.join(config.dataDir, 'autoreactions.json'),
   });
 
   applicationManager = createApplicationManager({
