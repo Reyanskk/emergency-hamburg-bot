@@ -618,7 +618,16 @@ test('autoreact endpoints list, add with keyword, and remove custom rules', asyn
       const unauth = await fetch(`${base}/api/autoreact`);
       assert.equal(unauth.status, 401);
 
+      const unauthEmojis = await fetch(`${base}/api/emojis`);
+      assert.equal(unauthEmojis.status, 401);
+
       const { cookie } = await login(base);
+      const emojiRes = await fetch(`${base}/api/emojis`, { headers: { Cookie: cookie } });
+      assert.equal(emojiRes.status, 200);
+      assert.deepEqual((await emojiRes.json()).emojis, [
+        { emojiId: '1588530179804897395', emojiName: 'Kyro', animated: false },
+      ]);
+
       const initial = await fetch(`${base}/api/autoreact`, { headers: { Cookie: cookie } });
       assert.equal(initial.status, 200);
       assert.deepEqual((await initial.json()).rules, []);

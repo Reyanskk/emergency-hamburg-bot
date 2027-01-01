@@ -9,6 +9,7 @@ const {
   extractMentionedUserIds,
   resolveEmojiById,
   resolveEmojiByName,
+  listApplicationEmojis,
 } = require('./autoreact');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -34,7 +35,7 @@ const SECURITY_HEADERS = {
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy':
-    "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    "default-src 'self'; img-src 'self' data: https://cdn.discordapp.com; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 };
 
 // ---------------------------------------------------------------------------
@@ -433,6 +434,12 @@ function createWebServer({
         channels: listSendableChannels(client, guildId),
         bot: client?.user?.tag || null,
       });
+      return;
+    }
+
+    if (pathname === '/api/emojis' && method === 'GET') {
+      const emojis = await listApplicationEmojis(client);
+      sendJson(res, 200, { emojis });
       return;
     }
 

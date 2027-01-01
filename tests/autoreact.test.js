@@ -13,6 +13,7 @@ const {
   resolveRuleEmoji,
   resolveEmojiById,
   resolveEmojiByName,
+  listApplicationEmojis,
   matchAutoReactions,
   createAutoReacter,
 } = require('../autoreact');
@@ -446,6 +447,26 @@ test('resolveEmojiByName accepts names, :name: and <:name:id> while rejecting un
   assert.equal(appFetched.length >= 1, true);
   assert.equal(await resolveEmojiByName(client, 'not-an-emoji'), null);
   assert.equal(await resolveEmojiByName(client, ''), null);
+});
+
+test('listApplicationEmojis returns only the bot application emojis, sorted by name', async () => {
+  const cached = new Map([['1588530179804897395', { id: '1588530179804897395', name: 'Kyro', animated: false }]]);
+  const fetched = new Map([
+    ['1588530179804897395', { id: '1588530179804897395', name: 'Kyro', animated: false }],
+    ['1588541997956993126', { id: '1588541997956993126', name: 'hamburg', animated: false }],
+    ['1588538211918155819', { id: '1588538211918155819', name: 'ted', animated: false }],
+    ['1588529775926841385', { id: '1588529775926841385', name: 'Rey', animated: false }],
+    ['1581345777949876417', { id: '1581345777949876417', name: 'dance', animated: true }],
+  ]);
+  const client = {
+    guilds: { cache: new Map([['g1', { emojis: { cache: new Map([['1', { id: '1', name: 'guild-only' }]]) } }]]) },
+    application: { emojis: { cache: cached, fetch: async () => fetched } },
+  };
+  const listed = await listApplicationEmojis(client);
+  assert.deepEqual(listed.map((emoji) => emoji.emojiName), ['dance', 'hamburg', 'Kyro', 'Rey', 'ted']);
+  assert.equal(listed[0].animated, true);
+  assert.equal(listed.some((emoji) => emoji.emojiName === 'guild-only'), false);
+  assert.deepEqual(await listApplicationEmojis(null), []);
 });
 
 test('preview reports matching rules and activity records reaction attempts', async () => {

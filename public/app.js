@@ -33,6 +33,8 @@
 
   const autoreactForm = $('autoreact-form');
   const reactUserId = $('react-user-id');
+  const reactEmojiSearch = $('react-emoji-search');
+  const reactEmojiList = $('react-emoji-list');
   const reactEmojiId = $('react-emoji-id');
   const reactKeyword = $('react-keyword');
   const autoreactAdd = $('autoreact-add');
@@ -52,6 +54,8 @@
   let refreshingRules = false;
   let channelsLoaded = false;
   let autoRules = [];
+  let appEmojis = [];
+  let selectedEmojiId = '';
 
   function showView(name) {
     for (const [key, node] of Object.entries(views)) {
@@ -120,6 +124,72 @@
     const emoji = text.match(/^<?a?:?[^:<>]{1,64}:(\d{15,25})>?$/);
     if (emoji) return emoji[1];
     return '';
+  }
+
+  function emojiImageUrl(emoji) {
+    return `https://cdn.discordapp.com/emojis/${emoji.emojiId}.${emoji.animated ? 'gif' : 'png'}?size=64`;
+  }
+
+  function renderEmojiOptions() {
+    const term = reactEmojiSearch.value.trim().toLowerCase();
+    const visible = appEmojis.filter(
+      (emoji) => !term || emoji.emojiName.toLowerCase().includes(term),
+    );
+    reactEmojiList.textContent = '';
+
+    if (!appEmojis.length) {
+      const empty = document.createElement('p');
+      empty.className = 'muted small emoji-empty';
+      empty.textContent = 'No bot application emojis found.';
+      reactEmojiList.append(empty);
+      return;
+    }
+    if (!visible.length) {
+      const empty = document.createElement('p');
+      empty.className = 'muted small emoji-empty';
+      empty.textContent = 'No bot emojis match that search.';
+      reactEmojiList.append(empty);
+      return;
+    }
+
+    for (const emoji of visible) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'emoji-option';
+      button.setAttribute('role', 'option');
+      button.setAttribute('aria-selected', String(emoji.emojiId === selectedEmojiId));
+      button.title = emoji.emojiName;
+
+      const img = document.createElement('img');
+      img.src = emojiImageUrl(emoji);
+      img.alt = '';
+      img.width = 24;
+      img.height = 24;
+      img.loading = 'lazy';
+      button.append(img);
+
+      const label = document.createElement('span');
+      label.textContent = emoji.emojiName;
+      button.append(label);
+
+      button.addEventListener('click', () => {
+        selectedEmojiId = emoji.emojiId;
+        reactEmojiId.value = emoji.emojiId;
+        renderEmojiOptions();
+      });
+      reactEmojiList.append(button);
+    }
+  }
+
+  function populateEmojiPicker(emojis) {
+    appEmojis = Array.isArray(emojis)
+      ? emojis.filter((emoji) => emoji && emoji.emojiId && emoji.emojiName)
+      : [];
+    selectedEmojiId = '';
+    reactEmojiId.value = '';
+    reactEmojiSearch.value = '';
+    reactEmojiSearch.disabled = !appEmojis.length;
+    renderEmojiOptions();
   }
 
   function updateCounter() {
@@ -387,13 +457,14 @@
     showView('app');
     setBusy(false);
     setStatus(null, 'Connecting…');
-    const [health, channelsResult, autoResult] = await Promise.all([
+    const [health, channelsResult, autoResult, emojiResult] = await Promise.all([
       api('/api/health'),
       api('/api/channels'),
       api('/api/autoreact'),
+      api('/api/emojis'),
     ]);
 
-    if (channelsResult.status === 401 || autoResult.status === 401) {
+    if (channelsResult.status === 401 || autoResult.status === 401 || emojiResult.status === 401) {
       showView('login');
       return;
     }
@@ -404,6 +475,13 @@
     } else {
       applyAutoPayload(null);
       setError(autoreactError, autoResult.data.error || 'Could not load auto-reaction rules.');
+    }
+
+    if (emojiResult.ok) {
+      populateEmojiPicker(emojiResult.data.emojis || []);
+    } else {
+      populateEmojiPicker([]);
+      setError(autoreactError, emojiResult.data.error || 'Could not load bot emojis.');
     }
 
     if (health.ok) {
@@ -476,6 +554,7 @@
     setSuccess(autoreactSuccess, '');
     setTestResult('');
     autoreactActivityDetails.open = false;
+    populateEmojiPicker([]);
     applyAutoPayload(null);
     updateCounter();
     updateEmbedVisibility();
@@ -496,8 +575,8 @@
     const emojiInput = reactEmojiId.value.trim();
     const keyword = reactKeyword.value.trim();
     if (!emojiInput) {
-      setError(autoreactError, 'Paste an emoji ID, emoji name, or emoji mention.');
-      reactEmojiId.focus();
+      setError(autoreactError, 'Choose a bot emoji from the list.');
+      reactEmojiSearch.focus();
       return;
     }
     if (rawUserId && !userId) {
@@ -544,7 +623,10 @@
 
     applyAutoPayload(result.data);
     reactUserId.value = '';
+    selectedEmojiId = '';
     reactEmojiId.value = '';
+    reactEmojiSearch.value = '';
+    renderEmojiOptions();
     reactKeyword.value = '';
     const targetLabel = userId
       ? `user ${userId}`
@@ -590,6 +672,8 @@
     });
     setTestResult(`Matches:\n${lines.join('\n')}`);
   });
+
+  reactEmojiSearch.addEventListener('input', renderEmojiOptions);
 
   autoreactActivityDetails.addEventListener('toggle', () => {
     if (autoreactActivityDetails.open) refreshAutoRules(autoreactActivityRefresh);
@@ -700,6 +784,7 @@
 
   updateCounter();
   updateEmbedVisibility();
+  populateEmojiPicker([]);
   applyAutoPayload(null);
   setBusy(false);
   checkSession();

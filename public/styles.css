@@ -97,6 +97,7 @@ label {
 
 input[type='password'],
 input[type='text'],
+input[type='search'],
 select,
 textarea {
   width: 100%;
@@ -376,6 +377,47 @@ summary:focus-visible,
 .autoreact .rule-form .success,
 .autoreact .rule-form button {
   grid-column: 1 / -1;
+}
+
+.emoji-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.emoji-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px 6px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card-soft);
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 500;
+}
+
+.emoji-option:hover {
+  border-color: var(--link);
+}
+
+.emoji-option[aria-selected='true'] {
+  border-color: var(--primary);
+  background: rgba(37, 99, 235, 0.22);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.emoji-option img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  flex: none;
+}
+
+.emoji-empty {
+  margin: 0;
 }
 
 .autoreact-test {

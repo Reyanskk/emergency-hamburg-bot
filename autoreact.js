@@ -89,6 +89,44 @@ function resolveRuleEmoji(rule, guild) {
   });
 }
 
+// Lists the bot's own application emojis for the web panel picker. Cached
+// emojis are used first; a fetch fills in anything that is not cached yet.
+async function listApplicationEmojis(client) {
+  const appEmojis = client?.application?.emojis;
+  if (!appEmojis) return [];
+  const found = new Map();
+  const add = (emoji) => {
+    if (!emoji?.id || !emoji?.name) return;
+    const emojiId = String(emoji.id);
+    if (!SNOWFLAKE_PATTERN.test(emojiId)) return;
+    found.set(emojiId, {
+      emojiId,
+      emojiName: String(emoji.name),
+      animated: Boolean(emoji.animated),
+    });
+  };
+
+  if (appEmojis.cache && typeof appEmojis.cache.values === 'function') {
+    for (const emoji of appEmojis.cache.values()) add(emoji);
+  }
+  if (typeof appEmojis.fetch === 'function') {
+    try {
+      const fetched = await appEmojis.fetch();
+      if (fetched && typeof fetched.values === 'function') {
+        for (const emoji of fetched.values()) add(emoji);
+      } else {
+        add(fetched);
+      }
+    } catch {
+      // Return whatever was cached.
+    }
+  }
+
+  return [...found.values()].sort((a, b) =>
+    a.emojiName.localeCompare(b.emojiName, undefined, { sensitivity: 'base' }),
+  );
+}
+
 // Looks up an emoji by ID so the web panel can accept just an emoji ID.
 // Checks cached guild emojis, then application emojis (the bot's own emojis),
 // then fetches from the application or each guild.
@@ -409,6 +447,7 @@ module.exports = {
   resolveRuleEmoji,
   resolveEmojiById,
   resolveEmojiByName,
+  listApplicationEmojis,
   matchAutoReactions,
   createAutoReacter,
 };

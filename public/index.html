@@ -6,7 +6,7 @@
     <meta name="robots" content="noindex, nofollow" />
     <title>Server Messenger</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=1.12.1" />
+    <link rel="stylesheet" href="/styles.css?v=1.13.0" />
   </head>
   <body>
     <main class="shell">
@@ -119,14 +119,17 @@
               />
             </div>
             <div class="field">
-              <label for="react-emoji-id">Emoji ID, mention or name</label>
+              <label for="react-emoji-search">Emoji <span class="muted">(bot app emojis)</span></label>
               <input
-                id="react-emoji-id"
-                name="react-emoji-id"
-                type="text"
-                placeholder="Numeric ID, <:name:id> or emoji name"
-                required
+                id="react-emoji-search"
+                name="react-emoji-search"
+                type="search"
+                placeholder="Search bot emojis…"
+                autocomplete="off"
+                aria-controls="react-emoji-list"
               />
+              <div id="react-emoji-list" class="emoji-options" role="listbox" aria-label="Bot app emojis"></div>
+              <input id="react-emoji-id" name="react-emoji-id" type="hidden" />
             </div>
             <div class="field field-wide">
               <label for="react-keyword">Name / trigger word <span class="muted">(optional)</span></label>
@@ -176,6 +179,6 @@
         </p>
       </section>
     </main>
-    <script src="/app.js?v=1.12.1"></script>
+    <script src="/app.js?v=1.13.0"></script>
   </body>
 </html>
