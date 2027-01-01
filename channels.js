@@ -31,17 +31,36 @@ function findLogChannel(guild, target) {
     if (byId) return byId;
   }
 
-  const name = target && target.name ? String(target.name) : '';
-  const wantedExact = name.trim().replace(/^#+/, '').toLowerCase();
-  const wanted = normalizeChannelName(name);
-  if (!wanted) return null;
+  const names = [];
+  const addName = (value) => {
+    const name = String(value ?? '')
+      .trim()
+      .replace(/^#+/, '');
+    if (name) names.push(name);
+  };
+  if (target) {
+    addName(target.name);
+    if (Array.isArray(target.fallbackNames)) {
+      for (const fallback of target.fallbackNames) addName(fallback);
+    }
+  }
 
-  const exact = channels.find(
-    (channel) => String(channel.name ?? '').trim().replace(/^#+/, '').toLowerCase() === wantedExact,
-  );
-  if (exact) return exact;
+  // Try each name in order (configured name first, then fallbacks). For each
+  // one, an exact match beats a decorated/punctuated match.
+  for (const name of names) {
+    const wantedExact = name.toLowerCase();
+    const exact = channels.find(
+      (channel) => String(channel.name ?? '').trim().replace(/^#+/, '').toLowerCase() === wantedExact,
+    );
+    if (exact) return exact;
 
-  return channels.find((channel) => normalizeChannelName(channel.name) === wanted) || null;
+    const wanted = normalizeChannelName(name);
+    if (!wanted) continue;
+    const normalized = channels.find((channel) => normalizeChannelName(channel.name) === wanted);
+    if (normalized) return normalized;
+  }
+
+  return null;
 }
 
 function logChannelLabel(target) {

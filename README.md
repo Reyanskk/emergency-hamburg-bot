@@ -92,7 +92,7 @@ Every member keeps exactly **one** rank role and the matching team/division role
    | 9 | What would you do if you made a mistake as a staff member? |
    | 10 | How would you describe your leadership skills? |
 
-4. When question 10 is answered, the bot posts the full application (applicant mention, tag, user ID, timestamp, all 10 answers) in **`#staff-applications`** (`📋・staff-applications`) for Ownership, confirms in the private channel, and deletes the channel a few seconds later.
+4. When question 10 is answered, the bot posts the full application (applicant mention, tag, user ID, timestamp, all 10 answers) in **`#applications-submissions`** or **`#staff-applications`** (the bot checks both names) for Ownership, confirms in the private channel, and deletes the channel a few seconds later.
 5. Each application post has **✅ Accept** and **❌ Deny** buttons for Ownership:
    - Only the server owner, members with **Manage Server**, or members holding an **Ownership Team** rank can use them.
    - **Accept** gives the applicant the **Staff Team🛡️** role, the lowest rank **Trial Moderator 🛡️**, and the **Moderation Division** role (roles they already have are skipped), then removes the buttons and adds a `Review` field (“✅ Accepted by @reviewer”) to the post. No DM is sent on accept. If one of those roles is missing, the applicant left the server, or Discord rejects the role update, the acceptance is **not** recorded and the reviewer sees why — fix it and click Accept again.
@@ -112,7 +112,7 @@ Rules:
 
 **Required intent:** the bot reads answer messages, so **Message Content Intent** must be enabled in the Discord Developer Portal (Bot → Privileged Gateway Intents). Without it the bot fails to start with a message telling you to enable it.
 
-**Channels:** `#become-staff` (panel), `#staff-applications` (final posts), and the parent category for applicant channels (default: the category of `#become-staff`). Override with `BECOME_STAFF_CHANNEL_ID`, `STAFF_APPLICATION_CHANNEL_ID` and `STAFF_APPLICATION_CATEGORY_ID`. Open applications and cooldowns are saved in `data/applications.json`, prefixes in `data/names.json`, and SSU polls in `data/ssu.json`.
+**Channels:** `#staff-application` / `#become-staff` (panel, looked up with fallbacks), `#applications-submissions` / `#staff-applications` (final posts, looked up with fallbacks), and the parent category for applicant channels (default: the category of the panel channel). Override with `BECOME_STAFF_CHANNEL_ID`, `STAFF_APPLICATION_CHANNEL_ID` and `STAFF_APPLICATION_CATEGORY_ID`. Open applications and cooldowns are saved in `data/applications.json`, prefixes in `data/names.json`, and SSU polls in `data/ssu.json`.
 
 ---
 
@@ -270,8 +270,8 @@ If a rank or division role is missing, `/setup run` lists it. Create it in **Ser
 | `PROMOTIONS_CHANNEL_NAME` | optional | Name for the `/promote` log channel; default `promotions` (`#promotions`) |
 | `INFRACTIONS_CHANNEL_ID` | optional | Channel ID for `/demote` logs (wins over the name) |
 | `INFRACTIONS_CHANNEL_NAME` | optional | Name for the `/demote` log channel; default `infractions` (`#infractions`) |
-| `BECOME_STAFF_CHANNEL_ID` / `BECOME_STAFF_CHANNEL_NAME` | optional | Where `/apply setup` posts the panel; default name `become-staff` (matches `🎖️・become-staff`) |
-| `STAFF_APPLICATION_CHANNEL_ID` / `STAFF_APPLICATION_CHANNEL_NAME` | optional | Where finished applications are posted; default name `staff-applications` (matches `📋・staff-applications`) |
+| `BECOME_STAFF_CHANNEL_ID` / `BECOME_STAFF_CHANNEL_NAME` | optional | Where `/apply setup` posts the panel; default name `become-staff` (matches `🎖️・become-staff`), falls back to `staff-application` |
+| `STAFF_APPLICATION_CHANNEL_ID` / `STAFF_APPLICATION_CHANNEL_NAME` | optional | Where finished applications are posted; default name `staff-applications` (matches `📋・staff-applications`), falls back to `applications-submissions` / `application-submissions` |
 | `STAFF_APPLICATION_CATEGORY_ID` | optional | Category for applicant channels; default is the category of the become-staff channel |
 | `STAFF_APPLICATION_COOLDOWN_HOURS` | optional | Hours before a member can apply again after submitting; default `24` |
 | `STAFF_APPLICATION_COOLDOWN_BYPASS` | optional | Comma-separated usernames, display names or user IDs exempt from the cooldown. `quinn.js` and `lostinher` are always exempt |

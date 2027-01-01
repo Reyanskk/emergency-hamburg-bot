@@ -168,14 +168,19 @@ const config = {
       name: envText('INFRACTIONS_CHANNEL_NAME', 'infractions'),
     },
     // Where completed staff applications are posted for Ownership to review.
+    // Falls back to the common `applications-submissions` name when the
+    // configured/default `staff-applications` channel does not exist.
     staffApplications: {
       id: envId('STAFF_APPLICATION_CHANNEL_ID'),
       name: envText('STAFF_APPLICATION_CHANNEL_NAME', 'staff-applications'),
+      fallbackNames: ['staff-applications', 'applications-submissions', 'application-submissions'],
     },
-    // Channel containing the public "Apply Now" panel message.
+    // Channel containing the public "Apply Now" panel message. Falls back to
+    // the `staff-application` panel channel when `become-staff` is absent.
     becomeStaff: {
       id: envId('BECOME_STAFF_CHANNEL_ID'),
       name: envText('BECOME_STAFF_CHANNEL_NAME', 'become-staff'),
+      fallbackNames: ['become-staff', 'staff-application', 'staff-applications'],
     },
   },
 

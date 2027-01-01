@@ -44,9 +44,9 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
    | `MANAGER_ROLE_NAMES` | optional — comma-separated extra role names allowed to promote/demote/infract |
    | `PROMOTIONS_CHANNEL_ID` / `PROMOTIONS_CHANNEL_NAME` | optional — where `/promote` posts; defaults to the `#promotions` channel |
    | `INFRACTIONS_CHANNEL_ID` / `INFRACTIONS_CHANNEL_NAME` | optional — where `/demote` posts; defaults to the `#infractions` channel |
-   | `BECOME_STAFF_CHANNEL_ID` / `BECOME_STAFF_CHANNEL_NAME` | optional — where `/apply setup` posts the Apply Now panel; defaults to the `#become-staff` channel |
-   | `STAFF_APPLICATION_CHANNEL_ID` / `STAFF_APPLICATION_CHANNEL_NAME` | optional — where finished applications are posted; defaults to the `#staff-applications` channel |
-   | `STAFF_APPLICATION_CATEGORY_ID` | optional — category for private applicant channels; default is the `become-staff` channel's category (`🪖・Become-Staff!`) |
+   | `BECOME_STAFF_CHANNEL_ID` / `BECOME_STAFF_CHANNEL_NAME` | optional — where `/apply setup` posts the Apply Now panel; defaults to `#become-staff`, falling back to `#staff-application` |
+   | `STAFF_APPLICATION_CHANNEL_ID` / `STAFF_APPLICATION_CHANNEL_NAME` | optional — where finished applications are posted; defaults to `#staff-applications`, falling back to `#applications-submissions` |
+   | `STAFF_APPLICATION_CATEGORY_ID` | optional — category for private applicant channels; default is the panel channel's category |
    | `STAFF_APPLICATION_COOLDOWN_HOURS` | optional — cooldown after submitting an application; default `24` |
    | `STAFF_APPLICATION_COOLDOWN_BYPASS` | optional — comma-separated usernames/IDs that skip the cooldown (`quinn.js` and `lostinher` are always exempt) |
    | `STAFF_TEAM_ROLE_ID` / `STAFF_TEAM_ROLE_NAME` | optional — staff role given on acceptance; default `Staff Team🛡️` (Trial Moderator + Moderation Division come from the rank chain) |
@@ -124,7 +124,7 @@ The bot can also serve a small **password-protected website** that lets you send
 
 1. The console should show `Logged in as <bot name>`, `Bot presence: online — Watching Emergency Hamburg | /promote` (or your custom presence) and `Registered 12 slash commands in guild <GUILD_ID>`.
    If the web panel is configured, it should also show `Web panel listening on http://localhost:<WEB_PORT>`.
-2. Run `/version` in the server — it should show **v1.12.1**.
+2. Run `/version` in the server — it should show **v1.12.2**.
 3. Run `/setup run` (Manage Server). It should report:
    - rank roles linked (nothing created for ranks/divisions),
    - the six infraction roles **Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3** linked/created in red (`#DC2626`).
@@ -145,8 +145,8 @@ The bot can also serve a small **password-protected website** that lets you send
 
 - **`DISCORD_TOKEN is missing`** — add `DISCORD_TOKEN` under Startup variables, then **Restart** from the console.
 - **`Used disallowed intents`** / **`enable "Message Content Intent"`** — enable **Server Members Intent** and **Message Content Intent** in the Developer Portal → Bot → Privileged Gateway Intents, then **Restart**.
-- **`Staff applications channel was not found`** — check that `📋・staff-applications` exists (or set `STAFF_APPLICATION_CHANNEL_ID`), and that the bot can see it.
-- **`I could not find #become-staff`** — check that `🎖️・become-staff` exists (or set `BECOME_STAFF_CHANNEL_ID`), and that the bot can send messages there.
+- **`Staff applications channel was not found`** — create `📋・applications-submissions` (preferred; the bot also looks for `staff-applications` and `application-submissions`) or set `STAFF_APPLICATION_CHANNEL_ID` to its channel ID, and make sure the bot can see it.
+- **`I could not find #become-staff`** — create `🎖️・become-staff` or `👮・staff-application` (the bot checks both), or set `BECOME_STAFF_CHANNEL_ID`, and make sure the bot can send messages there.
 - **Apply button does nothing / bot does not read answers** — **Message Content Intent** is off in the Developer Portal, or the bot was not restarted after enabling it. Check the console for `Used disallowed intents`.
 - **`I could not DM <user>` after denying** — the applicant has DMs closed or shares no server with the bot. The denial is still recorded on the application post and saved; contact them manually.
 - **Accept/Deny says “Only Ownership…”** — the reviewer needs the server owner role, **Manage Server**, or an Ownership Team rank from the chain (run `/setup run` first so the bot knows those roles).

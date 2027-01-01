@@ -51,6 +51,40 @@ test('findLogChannel prefers a configured channel ID over the name', () => {
   assert.equal(findLogChannel(guild, { id: '99', name: 'promotions' }).id, '10');
 });
 
+test('findLogChannel falls back to alias names when the preferred channel is missing', () => {
+  // Real server channel names: the panel lives in `staff-application` and
+  // finished applications in `applications-submissions`.
+  const guild = fakeGuild([
+    fakeChannel('1', '⌈👮‍♂️⌋-staff-application'),
+    fakeChannel('2', '⌈📋⌋-applications-submissions'),
+    fakeChannel('3', 'general'),
+  ]);
+
+  const submissions = findLogChannel(guild, {
+    id: '',
+    name: 'staff-applications',
+    fallbackNames: ['staff-applications', 'applications-submissions', 'application-submissions'],
+  });
+  assert.equal(submissions.id, '2');
+
+  const panel = findLogChannel(guild, {
+    id: '',
+    name: 'become-staff',
+    fallbackNames: ['become-staff', 'staff-application', 'staff-applications'],
+  });
+  assert.equal(panel.id, '1');
+
+  // A configured ID still wins over any fallback name.
+  assert.equal(
+    findLogChannel(guild, {
+      id: '3',
+      name: 'become-staff',
+      fallbackNames: ['staff-application'],
+    }).id,
+    '3',
+  );
+});
+
 test('findLogChannel ignores non-text channels and channels without send()', () => {
   const guild = fakeGuild([
     fakeChannel('1', 'promotions', 2), // GuildVoice

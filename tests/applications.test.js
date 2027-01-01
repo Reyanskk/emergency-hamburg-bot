@@ -742,6 +742,23 @@ test('startApplication reports missing log channel and missing Manage Channels',
   assert.match(noPerms.error, /Manage Channels/);
 });
 
+test('startApplication finds applications-submissions via fallback channel names', async () => {
+  const harness = makeHarness({
+    logChannel: {
+      id: '',
+      name: 'staff-applications',
+      fallbackNames: ['staff-applications', 'applications-submissions', 'application-submissions'],
+    },
+  });
+  // The real server calls these channels `staff-application` and
+  // `applications-submissions` (with decorations), not `staff-applications`.
+  harness.log.name = '⌈📋⌋-applications-submissions';
+  const result = await harness.manager.startApplication(harness.guild, APPLICANT);
+  assert.equal(result.ok, true);
+  assert.equal(harness.guild.channels.created.length, 1);
+  assert.equal(harness.guild.channels.created[0].name, 'staff-app-lost-in-her');
+});
+
 test('open applications persist across manager restarts', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eh-applications-'));
   try {
