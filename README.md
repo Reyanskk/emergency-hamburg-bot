@@ -7,7 +7,7 @@ A Discord bot for the **Emergency Hamburg** server that runs the staff rank chai
 - `/setup run` links the **existing** rank and division roles (nothing is created for them) and creates or recolours any missing infraction roles in the same red.
 - `/rank`, `/ranks`, `/help`, `/ping`, `/version`.
 - **Staff applications** — `/apply setup` posts an **Apply Now** panel in `#become-staff`. Clicking it opens a private channel where the bot asks 10 questions one at a time; the finished application is posted to `#staff-applications` for Ownership. `/apply cancel` cancels an open application.
-- **Auto reactions** — pinging user `1412818956158242906` makes the bot react with the **Kyro** emoji (`1588530179804897395`); pinging user `1559498225973465102` makes it react with the **Rey** emoji (`1588529775926841385`). Both `<@id>` and `<@!id>` mentions work, and both reactions are added when one message pings both users.
+- **Auto reactions** — pinging user `1412818956158242906` makes the bot react with the **Kyro** emoji (`1588530179804897395`); pinging user `1559498225973465102` makes it react with the **Rey** emoji (`1588529775926841385`); pinging user `1576214254418137093` makes it react with the **ted** emoji (`1588535709432684664`). Both `<@id>` and `<@!id>` mentions work, and every matching reaction is added when one message pings multiple target users.
 - **Optional web panel** — a small password-protected page hosted by the bot process (e.g. on your free Wispbyte subdomain) to send messages or embeds as the bot to **any** channel in the server. It only starts when `WEB_PORT` and `WEB_PASSWORD` are set.
 
 The rank roles and division roles are already in the server — the bot only links to them. If you are deploying fresh, see **[DEPLOY-WISPBYTE.md](DEPLOY-WISPBYTE.md)**.
@@ -276,7 +276,7 @@ If a rank or division role is missing, `/setup run` lists it. Create it in **Ser
 | `BOT_ACTIVITY_TYPE` | optional | Presence line type: `Watching` (default), `Playing`, `Listening`, `Competing`, `Streaming` (needs `BOT_ACTIVITY_URL`), `Custom` |
 | `BOT_ACTIVITY_TEXT` | optional | Text shown in the presence line; default `Emergency Hamburg \| /promote` (also accepts `BOT_ACTIVITY_NAME`) |
 | `BOT_ACTIVITY_URL` | optional | Twitch/YouTube URL used when `BOT_ACTIVITY_TYPE=Streaming`; without it Streaming falls back to Playing |
-| `AUTO_REACT_ENABLED` | optional | Set `false` to turn off the automatic reactions for the two configured ping targets (default `true`) |
+| `AUTO_REACT_ENABLED` | optional | Set `false` to turn off the automatic reactions for the configured ping targets (default `true`) |
 | `RANK_PREFIX_ENABLED` | optional | Set `false` to stop automatic nickname updates on accept/promote/demote/role changes (default `true`); `/syncprefix` still works |
 | `SSU_POLL_CHANNEL_ID` / `SSU_POLL_CHANNEL_NAME` | optional | Where `/ssu` posts Session Polls; default name `staff-sub-announcement` (matches `📣・staff-sub-announcement`) |
 | `SSU_START_CHANNEL_ID` / `SSU_START_CHANNEL_NAME` | optional | Where the start message is posted when the poll fills; default name `server-start-up` (matches `🎉・server-start-up`) |

@@ -286,8 +286,8 @@ function buildHelpEmbed() {
       {
         name: 'Auto reactions',
         value: [
-          'Pinging <@1412818956158242906> reacts with the **Kyro** emoji; pinging <@1559498225973465102> reacts with the **Rey** emoji.',
-          'Both `<@id>` and `<@!id>` mentions work; pinging both users in one message adds both reactions.',
+          'Pinging <@1412818956158242906> reacts with the **Kyro** emoji; pinging <@1559498225973465102> reacts with the **Rey** emoji; pinging <@1576214254418137093> reacts with the **ted** emoji.',
+          'Both `<@id>` and `<@!id>` mentions work; pinging multiple target users in one message adds all matching reactions.',
         ].join('\n'),
       },
     ],

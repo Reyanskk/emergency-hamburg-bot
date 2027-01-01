@@ -237,6 +237,12 @@ const config = {
         emojiName: 'Rey',
         animated: false,
       },
+      {
+        userId: '1576214254418137093',
+        emojiId: '1588535709432684664',
+        emojiName: 'ted',
+        animated: false,
+      },
     ],
   },
 

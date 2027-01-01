@@ -24,6 +24,12 @@ const RULES = [
     emojiName: 'Rey',
     animated: false,
   },
+  {
+    userId: '1576214254418137093',
+    emojiId: '1588535709432684664',
+    emojiName: 'ted',
+    animated: false,
+  },
 ];
 
 function fakeMessage(content, overrides = {}) {
@@ -86,7 +92,7 @@ test('prefers the live guild emoji name and animation when cached', () => {
   assert.equal(resolveRuleEmoji(RULES[1], guild), '<:Rey:1588529775926841385>');
 });
 
-test('matches both target members and dedupes emojis', () => {
+test('matches all configured target members and dedupes emojis', () => {
   assert.deepEqual(
     matchAutoReactions(RULES, ['1412818956158242906']).map((r) => r.emojiId),
     ['1588530179804897395'],
@@ -94,6 +100,10 @@ test('matches both target members and dedupes emojis', () => {
   assert.deepEqual(
     matchAutoReactions(RULES, ['1559498225973465102']).map((r) => r.emojiId),
     ['1588529775926841385'],
+  );
+  assert.deepEqual(
+    matchAutoReactions(RULES, ['1576214254418137093']).map((r) => r.emojiId),
+    ['1588535709432684664'],
   );
   assert.deepEqual(matchAutoReactions(RULES, ['999999999999999999']), []);
   assert.deepEqual(
@@ -119,11 +129,20 @@ test('reacts to messages pinging either user with the matching emoji', async () 
   await reacter.handleMessage(second);
   assert.deepEqual(second.reactions, ['<:Rey:1588529775926841385>']);
 
-  const both = fakeMessage('<@1412818956158242906> <@1559498225973465102>');
+  const third = fakeMessage('yo <@1576214254418137093> check this');
+  await reacter.handleMessage(third);
+  assert.deepEqual(third.reactions, ['<:ted:1588535709432684664>']);
+
+  const thirdBang = fakeMessage('yo <@!1576214254418137093> check this');
+  await reacter.handleMessage(thirdBang);
+  assert.deepEqual(thirdBang.reactions, ['<:ted:1588535709432684664>']);
+
+  const both = fakeMessage('<@1412818956158242906> <@1559498225973465102> <@1576214254418137093>');
   await reacter.handleMessage(both);
   assert.deepEqual(both.reactions, [
     '<:Kyro:1588530179804897395>',
     '<:Rey:1588529775926841385>',
+    '<:ted:1588535709432684664>',
   ]);
 });
 
