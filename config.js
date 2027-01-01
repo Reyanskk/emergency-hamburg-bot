@@ -208,6 +208,22 @@ const config = {
     enabled: envBool('RANK_PREFIX_ENABLED', true),
   },
 
+  // Server Start Up (/ssu) session polls.
+  ssu: {
+    pollChannel: {
+      id: envId('SSU_POLL_CHANNEL_ID'),
+      name: envText('SSU_POLL_CHANNEL_NAME', 'staff-sub-announcement'),
+    },
+    startChannel: {
+      id: envId('SSU_START_CHANNEL_ID'),
+      name: envText('SSU_START_CHANNEL_NAME', 'server-start-up'),
+    },
+    pingRoleId: envId('SSU_PING_ROLE_ID'),
+    pingRoleName: envText('SSU_PING_ROLE_NAME', 'SSU Ping'),
+    // Extra role names (besides staff ranks / Staff Team) allowed to host an SSU.
+    hostRoleNames: envList('SSU_HOST_ROLE_NAMES'),
+  },
+
   web,
 };
 

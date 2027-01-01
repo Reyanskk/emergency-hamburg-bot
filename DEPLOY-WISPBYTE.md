@@ -52,6 +52,10 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
    | `STAFF_TEAM_ROLE_ID` / `STAFF_TEAM_ROLE_NAME` | optional — staff role given on acceptance; default `Staff Team🛡️` (Trial Moderator + Moderation Division come from the rank chain) |
    | `STAFF_APPLICATION_TIMEOUT_MINUTES` | optional — inactivity timeout for abandoned applications; default `30` |
    | `RANK_PREFIX_ENABLED` | optional — set `false` to stop automatic `PREFIX | Name` nickname updates (default `true`); `/syncprefix` still works |
+   | `SSU_POLL_CHANNEL_ID` / `SSU_POLL_CHANNEL_NAME` | optional — where `/ssu` posts Session Polls; default name `staff-sub-announcement` (matches `📣・staff-sub-announcement`) |
+   | `SSU_START_CHANNEL_ID` / `SSU_START_CHANNEL_NAME` | optional — where the start message posts when the poll fills; default name `server-start-up` (matches `🎉・server-start-up`) |
+   | `SSU_PING_ROLE_ID` / `SSU_PING_ROLE_NAME` | optional — role pinged in the start message; default name `SSU Ping` |
+   | `SSU_HOST_ROLE_NAMES` | optional — comma-separated extra role names allowed to host `/ssu` |
    | `WEB_PORT` | optional — port for the web panel. Copy the number after `:` in the server's **Address** (e.g. `node.wispbyte.com:12345` → `12345`) |
    | `WEB_PASSWORD` | optional — a long secret password for the web panel (**secret**). The panel starts only when **both** `WEB_PORT` and `WEB_PASSWORD` are set |
    | `WEB_HOST` | optional — defaults to `0.0.0.0` (leave it alone on Wispbyte) |
@@ -113,9 +117,9 @@ The bot can also serve a small **password-protected website** that lets you send
 
 ## 5. Verify
 
-1. The console should show `Logged in as <bot name>` and `Registered 11 slash commands in guild <GUILD_ID>`.
+1. The console should show `Logged in as <bot name>` and `Registered 12 slash commands in guild <GUILD_ID>`.
    If the web panel is configured, it should also show `Web panel listening on http://localhost:<WEB_PORT>`.
-2. Run `/version` in the server — it should show **v1.6.0**.
+2. Run `/version` in the server — it should show **v1.7.0**.
 3. Run `/setup run` (Manage Server). It should report:
    - rank roles linked (nothing created for ranks/divisions),
    - the six infraction roles **Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3** linked/created in red (`#DC2626`).
@@ -128,6 +132,7 @@ The bot can also serve a small **password-protected website** that lets you send
    - `/infract user:@someone reason:test` → `Warning 1`; repeat to step through `Warning 2 → Warning 3 → Strike 1 → Strike 2 → Strike 3`; check each role is red and the previous infraction role is removed. `/infract` only replies privately — it does **not** post in `#promotions` or `#infractions`.
    - `/rank user:@someone` → shows current rank, division role, next promotion/demotion and infraction.
 8. Rank prefixes: run **`/syncprefix`** (Manage Server) → ranked members get `PREFIX | Name` nicknames (`SV | Name`, `ASV | Name`, `HADM | Name`, `TMOD | Name`, etc.), and stale prefixes are removed from members without a rank. `/promote`, `/demote` and accepting an application update the nickname automatically. If some members are skipped, the summary explains why (server owner, role above the bot, or missing **Manage Nicknames**).
+9. Server Start Ups: as staff, run **`/ssu users:2`** → a **🟢 Session Poll** appears in `📣・staff-sub-announcement` with you as **Session Host** and an **Attend** button. Click **Attend** (the counter shows `1 / 2`; click again to remove your vote), then have a second staff member click **Attend** to fill the poll → the button disables, the poll channel pings both attendees to join in-game, and `🎉・server-start-up` gets a message pinging **SSU Ping** and both attendees. A second `/ssu` is refused while one poll is still open.
 
 ## Troubleshooting
 
@@ -140,6 +145,9 @@ The bot can also serve a small **password-protected website** that lets you send
 - **Accept/Deny says “Only Ownership…”** — the reviewer needs the server owner role, **Manage Server**, or an Ownership Team rank from the chain (run `/setup run` first so the bot knows those roles).
 - **Old applications have no Accept/Deny buttons** — buttons were added in v1.4.0; applications posted before the update are not tracked and must be handled manually.
 - **Nicknames not updating / `/syncprefix` says `I need Manage Nicknames`** — give the bot role **Manage Nicknames** (or Administrator) and move its role above the ranked members' highest roles. The server owner can never be renamed by a bot, and members whose top role is at or above the bot's role are skipped.
+- **`/ssu` says a channel or the `SSU Ping` role was not found** — check that `📣・staff-sub-announcement`, `🎉・server-start-up` and the `SSU Ping` role exist, or set `SSU_POLL_CHANNEL_ID`, `SSU_START_CHANNEL_ID` and `SSU_PING_ROLE_ID` under Startup variables. The bot also needs **Send Messages** and **Embed Links** in both channels, and permission to mention the `SSU Ping` role (**Mention Everyone** or make the role mentionable; the bot has Administrator).
+- **`/ssu` says only staff can host** — hosts need a staff rank, the **Staff Team** role, or **Manage Server / Manage Messages / Manage Roles**; extra roles can be added in `SSU_HOST_ROLE_NAMES`.
+- **`/ssu` says an SSU poll is already open** — finish or wait for the open poll in `staff-sub-announcement` to fill; only one open poll is allowed at a time.
 - **`GUILD_ID ... is not one of the bot’s servers`** — invite the bot to the server first (step 1), or fix `GUILD_ID`.
 - **Slash commands missing** — wait a few seconds and check the console for `Registered … slash commands`; guild commands register on startup.
 - **`I need Manage Roles`** — give the bot role **Manage Roles** (re-open the invite link to update permissions).

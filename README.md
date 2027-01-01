@@ -111,7 +111,7 @@ Rules:
 
 **Required intent:** the bot reads answer messages, so **Message Content Intent** must be enabled in the Discord Developer Portal (Bot → Privileged Gateway Intents). Without it the bot fails to start with a message telling you to enable it.
 
-**Channels:** `#become-staff` (panel), `#staff-applications` (final posts), and the parent category for applicant channels (default: the category of `#become-staff`). Override with `BECOME_STAFF_CHANNEL_ID`, `STAFF_APPLICATION_CHANNEL_ID` and `STAFF_APPLICATION_CATEGORY_ID`. Open applications and cooldowns are saved in `data/applications.json`, prefixes in `data/names.json`.
+**Channels:** `#become-staff` (panel), `#staff-applications` (final posts), and the parent category for applicant channels (default: the category of `#become-staff`). Override with `BECOME_STAFF_CHANNEL_ID`, `STAFF_APPLICATION_CHANNEL_ID` and `STAFF_APPLICATION_CATEGORY_ID`. Open applications and cooldowns are saved in `data/applications.json`, prefixes in `data/names.json`, and SSU polls in `data/ssu.json`.
 
 ---
 
@@ -141,6 +141,19 @@ Every rank in the hierarchy gets a short nickname prefix:
 - Updated automatically on **Accept**, every **`/promote`** / **`/demote`**, manual rank-role changes and self renames. **`/syncprefix`** backfills everyone (or one member with the optional `user` option).
 - Skips bots, the server owner, and members whose top role is at/above the bot's role; those are listed in the `/syncprefix` summary. Discord nicknames max out at 32 characters, so long base names are truncated. Needs **Manage Nicknames** (already covered by Administrator).
 - Turn automatic updates off with `RANK_PREFIX_ENABLED=false`; `/syncprefix` still works manually.
+
+---
+
+## Server Start Ups (`/ssu`)
+
+- **`/ssu users:<1-50>`** opens a **🟢 Session Poll** in `📣・staff-sub-announcement` and makes the member who ran it the **Session Host**. Only one open poll is allowed at a time.
+- The poll shows the host, an attendee counter (`0 / N`), status and an **✅ Attend** button. Staff click it to vote; clicking again removes their vote while the poll is still open.
+- When the required number of attendees is reached:
+  - the poll is marked **Full**, the button is disabled, and a message in `staff-sub-announcement` **pings everyone who voted** telling them to join Emergency Hamburg in-game;
+  - a start message is posted in `🎉・server-start-up` that **pings the `SSU Ping` role and the attendees** and prompts everyone to join in-game.
+- **Who can host:** any rank in the hierarchy, members with the **Staff Team** role, members with **Manage Server / Manage Messages / Manage Roles**, or roles listed in `SSU_HOST_ROLE_NAMES`.
+- Polls are saved in `data/ssu.json`, so open polls keep working after a restart; full polls are kept for 30 days. `/ssu` refuses to start if the poll channel, start channel or ping role is missing.
+- Channels and role are found by name (emoji/punctuation ignored) or by ID: `SSU_POLL_CHANNEL_ID` / `SSU_POLL_CHANNEL_NAME`, `SSU_START_CHANNEL_ID` / `SSU_START_CHANNEL_NAME`, `SSU_PING_ROLE_ID` / `SSU_PING_ROLE_NAME`.
 
 ---
 
@@ -187,6 +200,7 @@ An **optional** mini website served by the same bot process. Open it in a browse
 | `/apply setup` | Post the **Apply Now** staff application panel in `#become-staff` | **Manage Server** or server owner |
 | `/apply cancel` | Cancel your own open staff application | Everyone |
 | `/syncprefix [user]` | Update `PREFIX | Name` nicknames for all ranked members (or one member) | **Manage Server** or server owner |
+| `/ssu users:<1-50>` | Post a Server Start Up **Session Poll** in `staff-sub-announcement`; you become the host | Staff ranks, **Staff Team**, or **Manage Server / Manage Messages / Manage Roles** |
 | `/help`, `/ping`, `/version` | Help, latency, version/uptime | Everyone |
 
 ### Access rules for `/promote`, `/demote`, `/infract`
@@ -258,7 +272,11 @@ If a rank or division role is missing, `/setup run` lists it. Create it in **Ser
 | `STAFF_TEAM_ROLE_ID` / `STAFF_TEAM_ROLE_NAME` | optional | Staff role given on acceptance; default name `Staff Team🛡️` (emoji/punctuation ignored when matching, so `Staff Team` also matches). Trial Moderator and Moderation Division come from the rank chain |
 | `STAFF_APPLICATION_TIMEOUT_MINUTES` | optional | Inactivity minutes before an abandoned application expires; default `30` |
 | `RANK_PREFIX_ENABLED` | optional | Set `false` to stop automatic nickname updates on accept/promote/demote/role changes (default `true`); `/syncprefix` still works |
-| `DATA_DIR` | optional | Folder for `data/roles.json`, `data/applications.json` and `data/names.json`; defaults to `./data` |
+| `SSU_POLL_CHANNEL_ID` / `SSU_POLL_CHANNEL_NAME` | optional | Where `/ssu` posts Session Polls; default name `staff-sub-announcement` (matches `📣・staff-sub-announcement`) |
+| `SSU_START_CHANNEL_ID` / `SSU_START_CHANNEL_NAME` | optional | Where the start message is posted when the poll fills; default name `server-start-up` (matches `🎉・server-start-up`) |
+| `SSU_PING_ROLE_ID` / `SSU_PING_ROLE_NAME` | optional | Role pinged in the start message; default name `SSU Ping` |
+| `SSU_HOST_ROLE_NAMES` | optional | Comma-separated extra role names allowed to host `/ssu` (in addition to staff ranks, Staff Team and Manage permissions) |
+| `DATA_DIR` | optional | Folder for `data/roles.json`, `data/applications.json`, `data/names.json` and `data/ssu.json`; defaults to `./data` |
 | `WEB_PORT` | optional | Port for the web panel (e.g. the port from Wispbyte's server Address). Falls back to `PORT` / `SERVER_PORT`. Panel starts only if a port **and** password are set |
 | `WEB_PASSWORD` | optional | Password to log in to the web panel. Required for the panel to start |
 | `WEB_HOST` | optional | Bind address for the web panel; default `0.0.0.0` |
@@ -293,12 +311,14 @@ npm test
 | `interactions.js` | Interaction reply helpers: wrap bare embeds into `embeds: [...]` so deferred replies never stay on “thinking…” |
 | `applications.js` | Staff application questions, panel, validation, channel permissions and `ApplicationManager` |
 | `prefixes.js` | Rank prefix table (`FND`, `HADM`, `SV`, `ASV`, …), nickname building/parsing and `PrefixManager` (`data/names.json`) |
+| `ssu.js` | Server Start Up poll embed/buttons, attendee tracking, full-poll pings and `SsuManager` (`data/ssu.json`) |
 | `web.js` | Web panel HTTP server, login sessions, rate limits, channel listing and message sending |
 | `public/` | Web panel front end (`index.html`, `app.js`, `styles.css`, `favicon.svg`) |
-| `store.js` | JSON persistence for `data/roles.json`, `data/applications.json` and `data/names.json` |
+| `store.js` | JSON persistence for `data/roles.json`, `data/applications.json`, `data/names.json` and `data/ssu.json` |
 | `tests/ranks.test.js`, `tests/channels.test.js` | Rank/division/infraction and log-channel unit tests (`node --test`) |
 | `tests/applications.test.js` | Staff application flow, validation, embed and permission tests (`node --test`) |
 | `tests/prefixes.test.js` | Rank prefix mapping, nickname parsing/building and sync tests (`node --test`) |
+| `tests/ssu.test.js` | SSU poll embed/button, attendee filling, pings, persistence and failure tests (`node --test`) |
 | `tests/interactions.test.js` | Interaction reply payload tests (`node --test`) |
 | `tests/web.test.js` | Web panel helper and HTTP integration tests (`node --test`) |
 | `DEPLOY-WISPBYTE.md` | Hosting on the free Wispbyte server |

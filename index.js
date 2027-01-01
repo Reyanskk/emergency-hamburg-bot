@@ -26,6 +26,7 @@ const {
   createApplicationManager,
 } = require('./applications');
 const { createPrefixManager, RANK_PREFIXES } = require('./prefixes');
+const { parseSsuCustomId, createSsuManager } = require('./ssu');
 const { startWebServer } = require('./web');
 const { version: BOT_VERSION } = require('./package.json');
 
@@ -33,6 +34,7 @@ let client = null;
 let webServer = null;
 let applicationManager = null;
 let prefixManager = null;
+let ssuManager = null;
 let applicationSweepTimer = null;
 
 async function startWebPanel(readyClient) {
@@ -157,6 +159,30 @@ function canReviewApplications(member, guild) {
   );
 }
 
+// SSU hosts: server owner / Manage Server / Manage Messages / Manage Roles,
+// anyone holding a rank from the chain, Staff Team, or SSU_HOST_ROLE_NAMES.
+function canHostSsu(member, guild) {
+  if (!member || !guild) return false;
+  if (canUseSetup(member, guild)) return true;
+  if (member.permissions?.has?.(PermissionFlagsBits.ManageMessages)) return true;
+  if (member.permissions?.has?.(PermissionFlagsBits.ManageRoles)) return true;
+
+  const held = (roleId) => Boolean(roleId && member.roles?.cache?.has?.(roleId));
+  const state = ranks.resolveGuildState(guild);
+  if (state.chain.some((entry) => held(entry.roleId))) return true;
+
+  const staffTeam = config.applications.staffTeamRoleId
+    ? guild.roles?.cache?.get?.(config.applications.staffTeamRoleId) || null
+    : ranks.findRoleByName(guild, config.applications.staffTeamRoleName);
+  if (staffTeam && held(staffTeam.id)) return true;
+
+  for (const name of config.ssu.hostRoleNames) {
+    const role = ranks.findRoleByName(guild, name);
+    if (role && held(role.id)) return true;
+  }
+  return false;
+}
+
 function canManageRanks(member, guild, state) {
   if (!member || !guild) return false;
   if (member.id === guild.ownerId) return true;
@@ -245,6 +271,14 @@ function buildHelpEmbed() {
         value: [
           'Rank holders get a nickname like `TMOD | Name`, `ADM | Name`, `SV | Name`, `ASV | Name`, `FND | Name`, `CFD | Name`.',
           'Updated automatically on Accept, `/promote`, `/demote` and manual rank-role changes. `/syncprefix` backfills everyone (or one member).',
+        ].join('\n'),
+      },
+      {
+        name: 'Server Start Ups (SSU)',
+        value: [
+          '`/ssu users:<1-50>` — post a **Session Poll** in staff-sub-announcement; you become the **Session Host**.',
+          'Staff click **Attend** to vote. Once the poll fills, attendees are pinged in the poll channel to join in-game, and a start message pings the **SSU Ping** role in server-start-up.',
+          'Hosts: staff ranks, Staff Team, or Manage Server / Manage Messages / Manage Roles.',
         ].join('\n'),
       },
     ],
@@ -469,6 +503,18 @@ const commands = [
     .setDescription('Update PREFIX | Name nicknames for ranked members')
     .addUserOption((option) =>
       option.setName('user').setDescription('Only sync this member (default: everyone)'),
+    ),
+
+  new SlashCommandBuilder()
+    .setName('ssu')
+    .setDescription('Start a Server Start Up session poll')
+    .addIntegerOption((option) =>
+      option
+        .setName('users')
+        .setDescription('How many attendees are needed to start (1-50)')
+        .setRequired(true)
+        .setMinValue(1)
+        .setMaxValue(50),
     ),
 ].map((command) => command.toJSON());
 
@@ -1126,6 +1172,86 @@ async function syncMemberPrefix(guild, userId, reason) {
     console.warn('Rank prefix update failed:', error.message || error);
     return { status: 'failed', error: error.message || 'unknown error' };
   }
+}
+
+// ---------------------------------------------------------------------------
+// /ssu — Server Start Up session polls
+// ---------------------------------------------------------------------------
+
+async function handleSsuCommand(interaction) {
+  const guild = interaction.guild;
+  if (!guild) {
+    await replyPrivate(interaction, errorEmbed('This command only works inside a server.'));
+    return;
+  }
+  const actor = await getMember(guild, interaction.user.id);
+  if (!canHostSsu(actor, guild)) {
+    await replyPrivate(
+      interaction,
+      errorEmbed(
+        'Only staff can host an SSU. You need a staff rank, the **Staff Team** role, or **Manage Server / Manage Messages / Manage Roles**.',
+      ),
+    );
+    return;
+  }
+  if (!ssuManager) {
+    await replyPrivate(interaction, errorEmbed('The SSU manager is not ready yet. Try again in a moment.'));
+    return;
+  }
+
+  const required = interaction.options.getInteger('users', true);
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const result = await ssuManager.createPoll(guild, interaction.user, required);
+  if (!result.ok) {
+    await replyEdit(interaction, errorEmbed(result.error));
+    return;
+  }
+
+  const count = result.poll.required;
+  await replyEdit(
+    interaction,
+    successEmbed(
+      [
+        `✅ Session poll posted in <#${result.channel.id}> for **${count}** attendee${count === 1 ? '' : 's'}.`,
+        `You are the session host, <@${interaction.user.id}>.`,
+        `Once it fills, attendees are pinged in the poll channel and the **${config.ssu.pingRoleName}** role is pinged in ${logChannelLabel(config.ssu.startChannel)}.`,
+      ].join('\n'),
+    ),
+  );
+}
+
+async function handleSsuAttend(interaction, parsed) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  if (!ssuManager) {
+    await replyEdit(interaction, errorEmbed('The SSU manager is not ready yet. Try again in a moment.'));
+    return;
+  }
+  const result = await ssuManager.handleAttend({
+    guild: interaction.guild,
+    pollId: parsed.pollId,
+    userId: interaction.user.id,
+    message: interaction.message,
+  });
+  if (!result.ok) {
+    await replyEdit(interaction, errorEmbed(result.error));
+    return;
+  }
+
+  const count = result.poll.attendees.length;
+  const total = result.poll.required;
+  let line;
+  if (result.full) {
+    line = `✅ You’re in — the poll is now full (**${count}/${total}**)! Attendees were pinged to join Emergency Hamburg in-game.`;
+  } else if (result.removed) {
+    line = `↩️ You removed your attendance (**${count}/${total}**).`;
+  } else {
+    const remaining = Math.max(0, total - count);
+    line = `✅ You’re attending (**${count}/${total}**). Waiting for ${remaining} more attendee${remaining === 1 ? '' : 's'}.`;
+  }
+
+  const warnings = result.warnings || [];
+  const text = [line, ...warnings.map((warning) => `⚠️ ${warning}`)].join('\n');
+  await replyEdit(interaction, (warnings.length ? warningEmbed : successEmbed)(text));
 }
 
 // ---------------------------------------------------------------------------
@@ -1914,6 +2040,10 @@ async function handleCommand(interaction) {
       await handleSyncPrefix(interaction);
       break;
 
+    case 'ssu':
+      await handleSsuCommand(interaction);
+      break;
+
     default:
       await replyPrivate(interaction, errorEmbed('Unknown command.'));
   }
@@ -1942,6 +2072,15 @@ async function start() {
   prefixManager = createPrefixManager({
     client,
     dataDir: config.dataDir,
+  });
+
+  ssuManager = createSsuManager({
+    client,
+    dataDir: config.dataDir,
+    pollChannel: config.ssu.pollChannel,
+    startChannel: config.ssu.startChannel,
+    pingRoleId: config.ssu.pingRoleId,
+    pingRoleName: config.ssu.pingRoleName,
   });
 
   applicationManager = createApplicationManager({
@@ -1992,8 +2131,11 @@ async function start() {
         await handleCommand(interaction);
       } else if (interaction.isButton()) {
         const parsed = parseReviewCustomId(interaction.customId);
+        const ssuParsed = parseSsuCustomId(interaction.customId);
         if (interaction.customId === PANEL_BUTTON_ID) {
           await handleApplyButton(interaction);
+        } else if (ssuParsed?.action === 'attend') {
+          await handleSsuAttend(interaction, ssuParsed);
         } else if (parsed?.action === 'accept') {
           await handleReviewAccept(interaction, parsed);
         } else if (parsed?.action === 'deny') {
