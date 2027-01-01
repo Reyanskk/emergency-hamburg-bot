@@ -180,7 +180,7 @@ test('poll helpers build the Session Poll embed, button and custom ids', () => {
   assert.equal(MAX_ATTENDEES, 50);
 });
 
-test('full ping and startup messages mention attendees and the SSU Ping role correctly', () => {
+test('full ping mentions attendees and startup message mentions only the SSU Ping role', () => {
   const poll = {
     id: 'abc123',
     hostId: HOST.id,
@@ -197,24 +197,29 @@ test('full ping and startup messages mention attendees and the SSU Ping role cor
   const role = { id: '901', name: 'SSU Ping' };
   const start = buildStartupPayload(poll, role);
   assert.match(start.content, /^<@&901> /);
-  assert.match(start.content, new RegExp(`<@${USER_A}>`));
-  assert.match(start.content, new RegExp(`<@${USER_B}>`));
+  assert.equal(start.content.includes(USER_A), false);
+  assert.equal(start.content.includes(USER_B), false);
   assert.match(start.content, /Server Start Up/);
   assert.match(start.content, /join Emergency Hamburg in-game/i);
   assert.deepEqual(start.allowedMentions, {
     parse: [],
     roles: ['901'],
-    users: [USER_A, USER_B],
+    users: [],
   });
   assert.equal(start.embeds[0].title, '🎉 Server Start Up');
+  assert.equal(start.embeds[0].description.includes('attendee'), false);
+  assert.equal(JSON.stringify(start.embeds[0]).includes('are ready'), false);
   const fields = Object.fromEntries(start.embeds[0].fields.map((f) => [f.name, f.value]));
   assert.equal(fields['Session Host'], `<@${HOST.id}>`);
-  assert.equal(fields.Attendees, '2 / 2');
+  assert.equal('Attendees' in fields, false);
+  assert.equal(JSON.stringify(start.embeds[0]).includes(USER_A), false);
+  assert.equal(JSON.stringify(start.embeds[0]).includes(USER_B), false);
 
   const noRole = buildStartupPayload(poll, null);
   assert.equal(noRole.content.includes('<@&'), false);
+  assert.equal(noRole.content.includes(USER_A), false);
   assert.deepEqual(noRole.allowedMentions.roles, []);
-  assert.deepEqual(noRole.allowedMentions.users, [USER_A, USER_B]);
+  assert.deepEqual(noRole.allowedMentions.users, []);
 });
 
 test('createPoll posts the poll in staff-sub-announcement with the host as Session Host', async () => {
@@ -350,17 +355,19 @@ test('attend votes toggle until the poll fills; full triggers pings in both chan
     users: [USER_A, USER_B],
   });
 
-  // server-start-up has one message pinging SSU Ping role + attendees.
+  // server-start-up pings only the SSU Ping role, never attendees.
   assert.equal(startChannel.sent.length, 1);
   const startup = startChannel.sent[0];
-  assert.match(startup.content, /<@&901>/);
-  assert.match(startup.content, new RegExp(`<@${USER_A}>`));
-  assert.match(startup.content, new RegExp(`<@${USER_B}>`));
+  assert.match(startup.content, /^<@&901> /);
+  assert.equal(startup.content.includes(USER_A), false);
+  assert.equal(startup.content.includes(USER_B), false);
+  assert.equal(JSON.stringify(startup.embeds).includes(USER_A), false);
+  assert.equal(JSON.stringify(startup.embeds).includes(USER_B), false);
   assert.match(startup.content, /join Emergency Hamburg in-game/i);
   assert.deepEqual(startup.payload.allowedMentions, {
     parse: [],
     roles: ['901'],
-    users: [USER_A, USER_B],
+    users: [],
   });
   assert.equal(second.poll.announcementMessageId, pollPing.id);
   assert.equal(second.poll.startMessageId, startup.id);
@@ -469,8 +476,9 @@ test('full poll still pings attendees and reports warnings when the start channe
   assert.ok(full2.warnings.some((warning) => /SSU Ping/.test(warning)));
   assert.equal(second.startChannel.sent.length, 1);
   assert.equal(second.startChannel.sent[0].content.includes('<@&'), false);
-  assert.match(second.startChannel.sent[0].content, new RegExp(`<@${USER_A}>`));
+  assert.equal(second.startChannel.sent[0].content.includes(USER_A), false);
   assert.deepEqual(second.startChannel.sent[0].payload.allowedMentions.roles, []);
+  assert.deepEqual(second.startChannel.sent[0].payload.allowedMentions.users, []);
 });
 
 test('a deleted poll message does not stop the vote or the full announcements', async () => {

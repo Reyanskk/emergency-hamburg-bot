@@ -150,7 +150,7 @@ Every rank in the hierarchy gets a short nickname prefix:
 - The poll shows the host, an attendee counter (`0 / N`), status and an **✅ Attend** button. Staff click it to vote; clicking again removes their vote while the poll is still open.
 - When the required number of attendees is reached:
   - the poll is marked **Full**, the button is disabled, and a message in `staff-sub-announcement` **pings everyone who voted** telling them to join Emergency Hamburg in-game;
-  - a start message is posted in `🎉・server-start-up` that **pings the `SSU Ping` role and the attendees** and prompts everyone to join in-game.
+  - a start message is posted in `🎉・server-start-up` that **pings only the `SSU Ping` role** and prompts everyone to join in-game (attendees are not pinged again there, and the start message shows only the host and status — no attendee count).
 - **Who can host:** any rank in the hierarchy, members with the **Staff Team** role, members with **Manage Server / Manage Messages / Manage Roles**, or roles listed in `SSU_HOST_ROLE_NAMES`.
 - Polls are saved in `data/ssu.json`, so open polls keep working after a restart; full polls are kept for 30 days. `/ssu` refuses to start if the poll channel, start channel or ping role is missing.
 - Channels and role are found by name (emoji/punctuation ignored) or by ID: `SSU_POLL_CHANNEL_ID` / `SSU_POLL_CHANNEL_NAME`, `SSU_START_CHANNEL_ID` / `SSU_START_CHANNEL_NAME`, `SSU_PING_ROLE_ID` / `SSU_PING_ROLE_NAME`.

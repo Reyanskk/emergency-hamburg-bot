@@ -119,7 +119,7 @@ The bot can also serve a small **password-protected website** that lets you send
 
 1. The console should show `Logged in as <bot name>` and `Registered 12 slash commands in guild <GUILD_ID>`.
    If the web panel is configured, it should also show `Web panel listening on http://localhost:<WEB_PORT>`.
-2. Run `/version` in the server — it should show **v1.7.0**.
+2. Run `/version` in the server — it should show **v1.7.1**.
 3. Run `/setup run` (Manage Server). It should report:
    - rank roles linked (nothing created for ranks/divisions),
    - the six infraction roles **Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3** linked/created in red (`#DC2626`).
@@ -132,7 +132,7 @@ The bot can also serve a small **password-protected website** that lets you send
    - `/infract user:@someone reason:test` → `Warning 1`; repeat to step through `Warning 2 → Warning 3 → Strike 1 → Strike 2 → Strike 3`; check each role is red and the previous infraction role is removed. `/infract` only replies privately — it does **not** post in `#promotions` or `#infractions`.
    - `/rank user:@someone` → shows current rank, division role, next promotion/demotion and infraction.
 8. Rank prefixes: run **`/syncprefix`** (Manage Server) → ranked members get `PREFIX | Name` nicknames (`SV | Name`, `ASV | Name`, `HADM | Name`, `TMOD | Name`, etc.), and stale prefixes are removed from members without a rank. `/promote`, `/demote` and accepting an application update the nickname automatically. If some members are skipped, the summary explains why (server owner, role above the bot, or missing **Manage Nicknames**).
-9. Server Start Ups: as staff, run **`/ssu users:2`** → a **🟢 Session Poll** appears in `📣・staff-sub-announcement` with you as **Session Host** and an **Attend** button. Click **Attend** (the counter shows `1 / 2`; click again to remove your vote), then have a second staff member click **Attend** to fill the poll → the button disables, the poll channel pings both attendees to join in-game, and `🎉・server-start-up` gets a message pinging **SSU Ping** and both attendees. A second `/ssu` is refused while one poll is still open.
+9. Server Start Ups: as staff, run **`/ssu users:2`** → a **🟢 Session Poll** appears in `📣・staff-sub-announcement` with you as **Session Host** and an **Attend** button. Click **Attend** (the counter shows `1 / 2`; click again to remove your vote), then have a second staff member click **Attend** to fill the poll → the button disables, the poll channel pings both attendees to join in-game, and `🎉・server-start-up` gets a message pinging **only the SSU Ping role** (no attendee pings or attendee count there). A second `/ssu` is refused while one poll is still open.
 
 ## Troubleshooting
 

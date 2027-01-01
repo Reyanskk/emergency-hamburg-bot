@@ -97,26 +97,21 @@ function buildFullPingPayload(poll) {
   };
 }
 
-// Posted in the server-start-up channel once the poll fills. The role ping
-// and attendee mentions are in `content` because Discord does not notify
+// Posted in the server-start-up channel once the poll fills. Only the SSU
+// Ping role is pinged here — attendees were already pinged in the poll
+// channel. The role mention is in `content` because Discord does not notify
 // mentions that only appear inside embeds.
 function buildStartupPayload(poll, role = null) {
   const roleMention = role ? `<@&${role.id}> ` : '';
-  const attendeeMentions = poll.attendees.map((id) => `<@${id}>`).join(' ');
   return {
-    content: `${roleMention}${attendeeMentions}\n🚀 **Server Start Up is live!** Join Emergency Hamburg in-game now — the session is starting.`,
+    content: `${roleMention}🚀 **Server Start Up is live!** Join Emergency Hamburg in-game now — the session is starting.`,
     embeds: [
       {
         color: config.colors.success,
         title: '🎉 Server Start Up',
-        description: `**${poll.required}** attendee${poll.required === 1 ? '' : 's'} are ready — join Emergency Hamburg in-game now!`,
+        description: 'The session is starting — join Emergency Hamburg in-game now!',
         fields: [
           { name: 'Session Host', value: `<@${poll.hostId}>`, inline: true },
-          {
-            name: 'Attendees',
-            value: `${attendeeCount(poll)} / ${poll.required}`,
-            inline: true,
-          },
           { name: 'Status', value: '🟢 Starting now', inline: true },
         ],
         footer: { text: 'Server Start Up has started — see you in-game!' },
@@ -125,7 +120,7 @@ function buildStartupPayload(poll, role = null) {
     allowedMentions: {
       parse: [],
       roles: role ? [String(role.id)] : [],
-      users: [...poll.attendees],
+      users: [],
     },
   };
 }
@@ -378,7 +373,7 @@ class SsuManager {
   }
 
   // Once the poll is full: ping attendees in the poll channel, then post the
-  // start message in server-start-up pinging the SSU Ping role and attendees.
+  // start message in server-start-up pinging only the SSU Ping role.
   async announceFull(guild, poll) {
     const warnings = [];
 
