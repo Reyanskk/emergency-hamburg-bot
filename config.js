@@ -239,7 +239,7 @@ const config = {
       },
       {
         userId: '1576214254418137093',
-        emojiId: '1588535709432684664',
+        emojiId: '1588538211918155819',
         emojiName: 'ted',
         animated: false,
       },

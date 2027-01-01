@@ -26,7 +26,7 @@ const RULES = [
   },
   {
     userId: '1576214254418137093',
-    emojiId: '1588535709432684664',
+    emojiId: '1588538211918155819',
     emojiName: 'ted',
     animated: false,
   },
@@ -103,7 +103,7 @@ test('matches all configured target members and dedupes emojis', () => {
   );
   assert.deepEqual(
     matchAutoReactions(RULES, ['1576214254418137093']).map((r) => r.emojiId),
-    ['1588535709432684664'],
+    ['1588538211918155819'],
   );
   assert.deepEqual(matchAutoReactions(RULES, ['999999999999999999']), []);
   assert.deepEqual(
@@ -131,18 +131,18 @@ test('reacts to messages pinging either user with the matching emoji', async () 
 
   const third = fakeMessage('yo <@1576214254418137093> check this');
   await reacter.handleMessage(third);
-  assert.deepEqual(third.reactions, ['<:ted:1588535709432684664>']);
+  assert.deepEqual(third.reactions, ['<:ted:1588538211918155819>']);
 
   const thirdBang = fakeMessage('yo <@!1576214254418137093> check this');
   await reacter.handleMessage(thirdBang);
-  assert.deepEqual(thirdBang.reactions, ['<:ted:1588535709432684664>']);
+  assert.deepEqual(thirdBang.reactions, ['<:ted:1588538211918155819>']);
 
   const both = fakeMessage('<@1412818956158242906> <@1559498225973465102> <@1576214254418137093>');
   await reacter.handleMessage(both);
   assert.deepEqual(both.reactions, [
     '<:Kyro:1588530179804897395>',
     '<:Rey:1588529775926841385>',
-    '<:ted:1588535709432684664>',
+    '<:ted:1588538211918155819>',
   ]);
 });
 
