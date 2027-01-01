@@ -124,7 +124,7 @@ The bot can also serve a small **password-protected website** that lets you send
 
 1. The console should show `Logged in as <bot name>`, `Bot presence: online — Watching Emergency Hamburg | /promote` (or your custom presence) and `Registered 12 slash commands in guild <GUILD_ID>`.
    If the web panel is configured, it should also show `Web panel listening on http://localhost:<WEB_PORT>`.
-2. Run `/version` in the server — it should show **v1.13.0**.
+2. Run `/version` in the server — it should show **v1.14.0**.
 3. Run `/setup run` (Manage Server). It should report:
    - rank roles linked (nothing created for ranks/divisions),
    - the six infraction roles **Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3** linked/created in red (`#DC2626`).

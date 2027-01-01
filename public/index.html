@@ -6,9 +6,14 @@
     <meta name="robots" content="noindex, nofollow" />
     <title>Server Messenger</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=1.13.0" />
+    <link rel="stylesheet" href="/styles.css?v=1.14.0" />
   </head>
   <body>
+    <div class="ambient" aria-hidden="true">
+      <span class="orb orb-1"></span>
+      <span class="orb orb-2"></span>
+      <span class="orb orb-3"></span>
+    </div>
     <main class="shell">
       <section id="loading-view" class="card center">
         <div class="spinner" aria-hidden="true"></div>
@@ -103,7 +108,7 @@
             <h2 id="autoreact-heading">Auto reactions</h2>
             <p class="muted small">
               When someone with a rule is pinged, or their trigger name is said in chat, the bot reacts with their emoji.
-              Paste a user ID and an emoji ID (or emoji name) to add a rule, or use just a trigger name + emoji to react whenever that name is said.
+              Paste a user ID and pick one of the bot's app emojis to add a rule, or leave the user empty to react whenever a trigger name is said.
               To ping someone in a message, write <code>&lt;@USER_ID&gt;</code> or just paste their user ID.
             </p>
           </div>
@@ -119,6 +124,16 @@
               />
             </div>
             <div class="field">
+              <label for="react-keyword">Name / trigger word <span class="muted">(optional)</span></label>
+              <input
+                id="react-keyword"
+                name="react-keyword"
+                type="text"
+                maxlength="200"
+                placeholder="e.g. Kyro — reacts when said"
+              />
+            </div>
+            <div class="field field-wide">
               <label for="react-emoji-search">Emoji <span class="muted">(bot app emojis)</span></label>
               <input
                 id="react-emoji-search"
@@ -130,16 +145,6 @@
               />
               <div id="react-emoji-list" class="emoji-options" role="listbox" aria-label="Bot app emojis"></div>
               <input id="react-emoji-id" name="react-emoji-id" type="hidden" />
-            </div>
-            <div class="field field-wide">
-              <label for="react-keyword">Name / trigger word <span class="muted">(optional)</span></label>
-              <input
-                id="react-keyword"
-                name="react-keyword"
-                type="text"
-                maxlength="200"
-                placeholder="e.g. Kyro — reacts when someone says this in chat"
-              />
             </div>
             <p id="autoreact-error" class="error" role="alert" hidden></p>
             <p id="autoreact-success" class="success" role="status" hidden></p>
@@ -179,6 +184,6 @@
         </p>
       </section>
     </main>
-    <script src="/app.js?v=1.13.0"></script>
+    <script src="/app.js?v=1.14.0"></script>
   </body>
 </html>

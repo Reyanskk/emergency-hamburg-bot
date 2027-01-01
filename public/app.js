@@ -166,6 +166,10 @@
       img.width = 24;
       img.height = 24;
       img.loading = 'lazy';
+      img.addEventListener('error', () => {
+        img.remove();
+        button.classList.add('emoji-no-image');
+      });
       button.append(img);
 
       const label = document.createElement('span');
