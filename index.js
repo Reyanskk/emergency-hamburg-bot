@@ -27,6 +27,7 @@ const {
 const { createPrefixManager, RANK_PREFIXES } = require('./prefixes');
 const { parseSsuCustomId, createSsuManager } = require('./ssu');
 const { buildPresencePayload, describePresence } = require('./presence');
+const { createAutoReacter } = require('./autoreact');
 const { startWebServer } = require('./web');
 const { version: BOT_VERSION } = require('./package.json');
 
@@ -35,6 +36,7 @@ let webServer = null;
 let applicationManager = null;
 let prefixManager = null;
 let ssuManager = null;
+let autoReacter = null;
 let applicationSweepTimer = null;
 
 async function startWebPanel(readyClient) {
@@ -279,6 +281,13 @@ function buildHelpEmbed() {
           '`/ssu users:<1-50>` — post a **Session Poll** in staff-sub-announcement; you become the **Session Host**.',
           'Staff click **Attend** to vote. Once the poll fills, attendees are pinged in the poll channel to join in-game, and a start message pings the **SSU Ping** role in server-start-up.',
           'Hosts: staff ranks, Staff Team, or Manage Server / Manage Messages / Manage Roles.',
+        ].join('\n'),
+      },
+      {
+        name: 'Auto reactions',
+        value: [
+          'Pinging <@1412818956158242906> reacts with the **Kyro** emoji; pinging <@1559498225973465102> reacts with the **Rey** emoji.',
+          'Both `<@id>` and `<@!id>` mentions work; pinging both users in one message adds both reactions.',
         ].join('\n'),
       },
     ],
@@ -2083,6 +2092,10 @@ async function start() {
     pingRoleName: config.ssu.pingRoleName,
   });
 
+  autoReacter = createAutoReacter({
+    rules: config.autoReactions.rules,
+  });
+
   applicationManager = createApplicationManager({
     client,
     dataDir: config.dataDir,
@@ -2158,6 +2171,11 @@ async function start() {
   });
 
   client.on(Events.MessageCreate, async (message) => {
+    if (autoReacter && config.autoReactions.enabled) {
+      autoReacter
+        .handleMessage(message)
+        .catch((error) => console.warn('Auto-reaction handler failed:', error.message || error));
+    }
     if (!applicationManager || !message.guildId || message.author?.bot) return;
     try {
       await applicationManager.handleMessage(message);

@@ -1,0 +1,181 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  extractMentionedUserIds,
+  formatCustomEmoji,
+  resolveRuleEmoji,
+  matchAutoReactions,
+  createAutoReacter,
+} = require('../autoreact');
+
+const RULES = [
+  {
+    userId: '1412818956158242906',
+    emojiId: '1588530179804897395',
+    emojiName: 'Kyro',
+    animated: false,
+  },
+  {
+    userId: '1559498225973465102',
+    emojiId: '1588529775926841385',
+    emojiName: 'Rey',
+    animated: false,
+  },
+];
+
+function fakeMessage(content, overrides = {}) {
+  const reactions = [];
+  return {
+    content,
+    author: { bot: false },
+    guild: { emojis: { cache: new Map() } },
+    async react(emoji) {
+      reactions.push(emoji);
+      return emoji;
+    },
+    reactions,
+    ...overrides,
+  };
+}
+
+test('extracts user mentions in both <@id> and <@!id> forms', () => {
+  assert.deepEqual(extractMentionedUserIds('hey <@1412818956158242906>!'), ['1412818956158242906']);
+  assert.deepEqual(extractMentionedUserIds('hey <@!1412818956158242906>!'), ['1412818956158242906']);
+  assert.deepEqual(
+    extractMentionedUserIds('<@1412818956158242906> and <@!1559498225973465102>'),
+    ['1412818956158242906', '1559498225973465102'],
+  );
+  assert.deepEqual(extractMentionedUserIds('<@1412818956158242906> <@1412818956158242906>'), [
+    '1412818956158242906',
+  ]);
+  assert.deepEqual(extractMentionedUserIds('plain 1412818956158242906 no brackets'), []);
+  assert.deepEqual(extractMentionedUserIds('<@&1588507500834197617>'), []);
+  assert.deepEqual(extractMentionedUserIds(''), []);
+  assert.deepEqual(extractMentionedUserIds(null), []);
+});
+
+test('formats custom emoji keys with and without animated flag', () => {
+  assert.equal(
+    formatCustomEmoji({ name: 'Kyro', id: '1588530179804897395', animated: false }),
+    '<:Kyro:1588530179804897395>',
+  );
+  assert.equal(
+    formatCustomEmoji({ name: 'Rey', id: '1588529775926841385' }),
+    '<:Rey:1588529775926841385>',
+  );
+  assert.equal(
+    formatCustomEmoji({ name: 'dance', id: '1581345777949876417', animated: true }),
+    '<a:dance:1581345777949876417>',
+  );
+  assert.equal(formatCustomEmoji({ name: 'Kyro' }), null);
+  assert.equal(formatCustomEmoji({ id: '1588530179804897395' }), null);
+});
+
+test('prefers the live guild emoji name and animation when cached', () => {
+  const guild = {
+    emojis: {
+      cache: new Map([
+        ['1588530179804897395', { id: '1588530179804897395', name: 'KyroRenamed', animated: true }],
+      ]),
+    },
+  };
+  assert.equal(resolveRuleEmoji(RULES[0], guild), '<a:KyroRenamed:1588530179804897395>');
+  assert.equal(resolveRuleEmoji(RULES[1], guild), '<:Rey:1588529775926841385>');
+});
+
+test('matches both target members and dedupes emojis', () => {
+  assert.deepEqual(
+    matchAutoReactions(RULES, ['1412818956158242906']).map((r) => r.emojiId),
+    ['1588530179804897395'],
+  );
+  assert.deepEqual(
+    matchAutoReactions(RULES, ['1559498225973465102']).map((r) => r.emojiId),
+    ['1588529775926841385'],
+  );
+  assert.deepEqual(matchAutoReactions(RULES, ['999999999999999999']), []);
+  assert.deepEqual(
+    matchAutoReactions(
+      [
+        ...RULES,
+        { userId: '1412818956158242906', emojiId: '1588530179804897395', emojiName: 'Kyro' },
+      ],
+      ['1412818956158242906'],
+    ).length,
+    1,
+  );
+});
+
+test('reacts to messages pinging either user with the matching emoji', async () => {
+  const reacter = createAutoReacter({ rules: RULES });
+
+  const first = fakeMessage('yo <@1412818956158242906> check this');
+  await reacter.handleMessage(first);
+  assert.deepEqual(first.reactions, ['<:Kyro:1588530179804897395>']);
+
+  const second = fakeMessage('yo <@!1559498225973465102> check this');
+  await reacter.handleMessage(second);
+  assert.deepEqual(second.reactions, ['<:Rey:1588529775926841385>']);
+
+  const both = fakeMessage('<@1412818956158242906> <@1559498225973465102>');
+  await reacter.handleMessage(both);
+  assert.deepEqual(both.reactions, [
+    '<:Kyro:1588530179804897395>',
+    '<:Rey:1588529775926841385>',
+  ]);
+});
+
+test('ignores bots, DMs, unrelated mentions and messages without content', async () => {
+  const reacter = createAutoReacter({ rules: RULES });
+
+  const botMessage = fakeMessage('<@1412818956158242906>', { author: { bot: true } });
+  await reacter.handleMessage(botMessage);
+  assert.deepEqual(botMessage.reactions, []);
+
+  const dm = fakeMessage('<@1412818956158242906>', { guild: null });
+  await reacter.handleMessage(dm);
+  assert.deepEqual(dm.reactions, []);
+
+  const other = fakeMessage('<@999999999999999999>');
+  await reacter.handleMessage(other);
+  assert.deepEqual(other.reactions, []);
+
+  const empty = fakeMessage('');
+  await reacter.handleMessage(empty);
+  assert.deepEqual(empty.reactions, []);
+
+  const noMessage = fakeMessage('<@1412818956158242906>', { content: undefined });
+  await reacter.handleMessage(noMessage);
+  assert.deepEqual(noMessage.reactions, []);
+});
+
+test('a failed reaction is logged and does not stop the other reaction', async () => {
+  const warnings = [];
+  const reacter = createAutoReacter({
+    rules: RULES,
+    logger: { warn: (...args) => warnings.push(args.join(' ')) },
+  });
+
+  const attempted = [];
+  const message = fakeMessage('<@1412818956158242906> <@1559498225973465102>', {
+    async react(emoji) {
+      attempted.push(emoji);
+      if (emoji.includes('Kyro')) throw new Error('Missing Permissions');
+      return emoji;
+    },
+  });
+
+  await reacter.handleMessage(message);
+  assert.deepEqual(attempted, ['<:Kyro:1588530179804897395>', '<:Rey:1588529775926841385>']);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Auto-reaction failed for user 1412818956158242906/);
+  assert.match(warnings[0], /Missing Permissions/);
+});
+
+test('config exposes the two auto-reaction mappings', () => {
+  const config = require('../config');
+  assert.equal(config.autoReactions.enabled, true);
+  assert.deepEqual(config.autoReactions.rules, RULES);
+});

@@ -219,6 +219,27 @@ const config = {
     activityUrl: envText('BOT_ACTIVITY_URL'),
   },
 
+  // Automatic reactions when specific members are pinged in a message.
+  // The emojis are application emojis, so their names are needed in the
+  // reaction key alongside the ID (resolved from Discord when added).
+  autoReactions: {
+    enabled: envBool('AUTO_REACT_ENABLED', true),
+    rules: [
+      {
+        userId: '1412818956158242906',
+        emojiId: '1588530179804897395',
+        emojiName: 'Kyro',
+        animated: false,
+      },
+      {
+        userId: '1559498225973465102',
+        emojiId: '1588529775926841385',
+        emojiName: 'Rey',
+        animated: false,
+      },
+    ],
+  },
+
   // Server Start Up (/ssu) session polls.
   ssu: {
     pollChannel: {

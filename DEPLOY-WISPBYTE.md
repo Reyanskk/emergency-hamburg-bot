@@ -123,7 +123,7 @@ The bot can also serve a small **password-protected website** that lets you send
 
 1. The console should show `Logged in as <bot name>`, `Bot presence: online — Watching Emergency Hamburg | /promote` (or your custom presence) and `Registered 12 slash commands in guild <GUILD_ID>`.
    If the web panel is configured, it should also show `Web panel listening on http://localhost:<WEB_PORT>`.
-2. Run `/version` in the server — it should show **v1.7.2**.
+2. Run `/version` in the server — it should show **v1.8.0**.
 3. Run `/setup run` (Manage Server). It should report:
    - rank roles linked (nothing created for ranks/divisions),
    - the six infraction roles **Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3** linked/created in red (`#DC2626`).
@@ -137,6 +137,7 @@ The bot can also serve a small **password-protected website** that lets you send
    - `/rank user:@someone` → shows current rank, division role, next promotion/demotion and infraction.
 8. Rank prefixes: run **`/syncprefix`** (Manage Server) → ranked members get `PREFIX | Name` nicknames (`SV | Name`, `ASV | Name`, `HADM | Name`, `TMOD | Name`, etc.), and stale prefixes are removed from members without a rank. `/promote`, `/demote` and accepting an application update the nickname automatically. If some members are skipped, the summary explains why (server owner, role above the bot, or missing **Manage Nicknames**).
 9. Server Start Ups: as staff, run **`/ssu users:2`** → a **🟢 Session Poll** appears in `📣・staff-sub-announcement` with you as **Session Host** and an **Attend** button. Click **Attend** (the counter shows `1 / 2`; click again to remove your vote), then have a second staff member click **Attend** to fill the poll → the button disables, the poll channel pings both attendees to join in-game, and `🎉・server-start-up` gets a message pinging **only the SSU Ping role** (no attendee pings or attendee count there). A second `/ssu` is refused while one poll is still open.
+10. Auto reactions: send a message pinging user `1412818956158242906` → the bot reacts with the **Kyro** emoji; ping user `1559498225973465102` → it reacts with the **Rey** emoji. Both `<@id>` and `<@!id>` mentions work, and pinging both users in one message adds both reactions. Bot messages, DMs and unrelated pings are ignored.
 
 ## Troubleshooting
 
