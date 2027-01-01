@@ -146,6 +146,13 @@ button:disabled {
   cursor: not-allowed;
 }
 
+button:focus-visible,
+summary:focus-visible,
+.success a:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
 .primary {
   background: var(--primary);
   color: #fff;
@@ -387,12 +394,16 @@ button:disabled {
 .autoreact-test .test-form {
   display: flex;
   gap: 8px;
-  align-items: center;
+  align-items: stretch;
 }
 
 .autoreact-test .test-form input {
   flex: 1;
   min-width: 0;
+}
+
+.test-result {
+  white-space: pre-line;
 }
 
 .autoreact-activity summary {
@@ -401,9 +412,15 @@ button:disabled {
   font-size: 0.86rem;
 }
 
+.activity-head {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
 .activity-list {
   list-style: none;
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -453,6 +470,11 @@ button:disabled {
 
 .rule-info {
   min-width: 0;
+}
+
+.rule-title {
+  font-weight: 600;
+  word-break: break-word;
 }
 
 .rule-empty {

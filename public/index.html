@@ -6,7 +6,7 @@
     <meta name="robots" content="noindex, nofollow" />
     <title>Server Messenger</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=1.12.0" />
+    <link rel="stylesheet" href="/styles.css?v=1.12.1" />
   </head>
   <body>
     <main class="shell">
@@ -115,7 +115,7 @@
                 id="react-user-id"
                 name="react-user-id"
                 type="text"
-                placeholder="e.g. 1412818956158242906 or <@1412818956158242906>"
+                placeholder="1412818956158242906 or <@ID>"
               />
             </div>
             <div class="field">
@@ -124,7 +124,7 @@
                 id="react-emoji-id"
                 name="react-emoji-id"
                 type="text"
-                placeholder="e.g. 1588530179804897395, <:Kyro:1588530179804897395> or hamburg"
+                placeholder="Numeric ID, <:name:id> or emoji name"
                 required
               />
             </div>
@@ -154,15 +154,19 @@
                 name="autoreact-test-text"
                 type="text"
                 maxlength="2000"
-                placeholder="e.g. hey kyro"
+                placeholder="e.g. hey kyro or <@USER_ID>"
+                aria-label="Message to check"
               />
               <button id="autoreact-test-button" type="submit" class="ghost small-button">Check</button>
             </form>
-            <p id="autoreact-test-result" class="muted small" role="status" hidden></p>
+            <p id="autoreact-test-result" class="muted small test-result" role="status" hidden></p>
           </div>
 
-          <details class="autoreact-activity">
+          <details id="autoreact-activity-details" class="autoreact-activity">
             <summary>Recent auto-reactions</summary>
+            <div class="activity-head">
+              <button id="autoreact-activity-refresh" type="button" class="ghost small-button">Refresh</button>
+            </div>
             <ul id="autoreact-activity" class="activity-list" aria-live="polite"></ul>
           </details>
         </section>
@@ -172,6 +176,6 @@
         </p>
       </section>
     </main>
-    <script src="/app.js?v=1.12.0"></script>
+    <script src="/app.js?v=1.12.1"></script>
   </body>
 </html>
