@@ -38,12 +38,25 @@ function resolveRuleEmoji(rule, guild) {
   });
 }
 
-function matchAutoReactions(rules, mentionedUserIds) {
+// Whole-word, case-insensitive match so "Rey" triggers but "storey" or
+// "teddy" does not. Unicode letter/number boundaries are used instead of \b
+// so the same logic works next to emoji or non-Latin text.
+function textContainsKeyword(text, keyword) {
+  if (typeof text !== 'string' || !text || !keyword) return false;
+  const escaped = String(keyword).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'iu');
+  return pattern.test(text);
+}
+
+function matchAutoReactions(rules, mentionedUserIds = [], text = '') {
   const mentioned = new Set(mentionedUserIds);
   const matched = [];
   const seenEmoji = new Set();
   for (const rule of rules || []) {
-    if (!rule || !mentioned.has(rule.userId)) continue;
+    if (!rule) continue;
+    const pinged = mentioned.has(rule.userId);
+    const keywordHit = (rule.keywords || []).some((keyword) => textContainsKeyword(text, keyword));
+    if (!pinged && !keywordHit) continue;
     if (seenEmoji.has(rule.emojiId)) continue;
     seenEmoji.add(rule.emojiId);
     matched.push(rule);
@@ -59,10 +72,9 @@ function createAutoReacter({ rules = [], logger = console } = {}) {
       if (message.author?.bot) return [];
 
       const mentioned = extractMentionedUserIds(message.content);
-      if (!mentioned.length) return [];
 
       const reacted = [];
-      for (const rule of matchAutoReactions(rules, mentioned)) {
+      for (const rule of matchAutoReactions(rules, mentioned, message.content)) {
         const emoji = resolveRuleEmoji(rule, message.guild);
         if (!emoji) continue;
         try {
@@ -84,6 +96,7 @@ function createAutoReacter({ rules = [], logger = console } = {}) {
 
 module.exports = {
   extractMentionedUserIds,
+  textContainsKeyword,
   formatCustomEmoji,
   resolveRuleEmoji,
   matchAutoReactions,

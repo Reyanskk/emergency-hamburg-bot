@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 
 const {
   extractMentionedUserIds,
+  textContainsKeyword,
   formatCustomEmoji,
   resolveRuleEmoji,
   matchAutoReactions,
@@ -17,18 +18,21 @@ const RULES = [
     emojiId: '1588530179804897395',
     emojiName: 'Kyro',
     animated: false,
+    keywords: ['kyro'],
   },
   {
     userId: '1559498225973465102',
     emojiId: '1588529775926841385',
     emojiName: 'Rey',
     animated: false,
+    keywords: ['rey'],
   },
   {
     userId: '1576214254418137093',
     emojiId: '1588538211918155819',
     emojiName: 'ted',
     animated: false,
+    keywords: ['ted'],
   },
 ];
 
@@ -61,6 +65,21 @@ test('extracts user mentions in both <@id> and <@!id> forms', () => {
   assert.deepEqual(extractMentionedUserIds('<@&1588507500834197617>'), []);
   assert.deepEqual(extractMentionedUserIds(''), []);
   assert.deepEqual(extractMentionedUserIds(null), []);
+});
+
+test('text keywords match whole words case-insensitively', () => {
+  assert.equal(textContainsKeyword('hey Rey!', 'rey'), true);
+  assert.equal(textContainsKeyword('KYRO', 'kyro'), true);
+  assert.equal(textContainsKeyword('say ted', 'ted'), true);
+  assert.equal(textContainsKeyword('(ted)', 'ted'), true);
+  assert.equal(textContainsKeyword('hello🙂ted', 'ted'), true);
+  assert.equal(textContainsKeyword('storey', 'rey'), false);
+  assert.equal(textContainsKeyword('already', 'rey'), false);
+  assert.equal(textContainsKeyword('teddy', 'ted'), false);
+  assert.equal(textContainsKeyword('kyroo', 'kyro'), false);
+  assert.equal(textContainsKeyword('', 'rey'), false);
+  assert.equal(textContainsKeyword(null, 'rey'), false);
+  assert.equal(textContainsKeyword('rey', ''), false);
 });
 
 test('formats custom emoji keys with and without animated flag', () => {
@@ -144,6 +163,38 @@ test('reacts to messages pinging either user with the matching emoji', async () 
     '<:Rey:1588529775926841385>',
     '<:ted:1588538211918155819>',
   ]);
+});
+
+test('reacts when a message says rey, kyro or ted as a whole word', async () => {
+  const reacter = createAutoReacter({ rules: RULES });
+
+  const rey = fakeMessage('hey Rey!');
+  await reacter.handleMessage(rey);
+  assert.deepEqual(rey.reactions, ['<:Rey:1588529775926841385>']);
+
+  const kyro = fakeMessage('KYRO is here');
+  await reacter.handleMessage(kyro);
+  assert.deepEqual(kyro.reactions, ['<:Kyro:1588530179804897395>']);
+
+  const ted = fakeMessage('ask ted about it');
+  await reacter.handleMessage(ted);
+  assert.deepEqual(ted.reactions, ['<:ted:1588538211918155819>']);
+
+  const all = fakeMessage('rey kyro and ted');
+  await reacter.handleMessage(all);
+  assert.deepEqual(all.reactions, [
+    '<:Kyro:1588530179804897395>',
+    '<:Rey:1588529775926841385>',
+    '<:ted:1588538211918155819>',
+  ]);
+
+  const partial = fakeMessage('storey teddy kyroo');
+  await reacter.handleMessage(partial);
+  assert.deepEqual(partial.reactions, []);
+
+  const pingAndWord = fakeMessage('<@1412818956158242906> kyro');
+  await reacter.handleMessage(pingAndWord);
+  assert.deepEqual(pingAndWord.reactions, ['<:Kyro:1588530179804897395>']);
 });
 
 test('ignores bots, DMs, unrelated mentions and messages without content', async () => {

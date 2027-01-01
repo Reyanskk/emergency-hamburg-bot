@@ -219,7 +219,8 @@ const config = {
     activityUrl: envText('BOT_ACTIVITY_URL'),
   },
 
-  // Automatic reactions when specific members are pinged in a message.
+  // Automatic reactions when specific members are pinged, or when a message
+  // says one of the rule keywords (whole word, case-insensitive).
   // The emojis are application emojis, so their names are needed in the
   // reaction key alongside the ID (resolved from Discord when added).
   autoReactions: {
@@ -230,18 +231,21 @@ const config = {
         emojiId: '1588530179804897395',
         emojiName: 'Kyro',
         animated: false,
+        keywords: ['kyro'],
       },
       {
         userId: '1559498225973465102',
         emojiId: '1588529775926841385',
         emojiName: 'Rey',
         animated: false,
+        keywords: ['rey'],
       },
       {
         userId: '1576214254418137093',
         emojiId: '1588538211918155819',
         emojiName: 'ted',
         animated: false,
+        keywords: ['ted'],
       },
     ],
   },
