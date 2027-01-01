@@ -47,8 +47,6 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
    | `BECOME_STAFF_CHANNEL_ID` / `BECOME_STAFF_CHANNEL_NAME` | optional — where `/apply setup` posts the Apply Now panel; defaults to `#become-staff`, falling back to `#staff-application` |
    | `STAFF_APPLICATION_CHANNEL_ID` / `STAFF_APPLICATION_CHANNEL_NAME` | optional — where finished applications are posted; defaults to `#staff-applications`, falling back to `#applications-submissions` |
    | `STAFF_APPLICATION_CATEGORY_ID` | optional — category for private applicant channels; default is the panel channel's category |
-   | `STAFF_APPLICATION_COOLDOWN_HOURS` | optional — cooldown after submitting an application; default `24` |
-   | `STAFF_APPLICATION_COOLDOWN_BYPASS` | optional — comma-separated usernames/IDs that skip the cooldown (`quinn.js` and `lostinher` are always exempt) |
    | `STAFF_TEAM_ROLE_ID` / `STAFF_TEAM_ROLE_NAME` | optional — staff role given on acceptance; default `Staff Team🛡️` (Trial Moderator + Moderation Division come from the rank chain) |
    | `STAFF_APPLICATION_TIMEOUT_MINUTES` | optional — inactivity timeout for abandoned applications; default `30` |
    | `BOT_STATUS` | optional — bot status: `online` (default), `idle`, `dnd`, `invisible` |
@@ -93,7 +91,7 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
 Notes:
 - Applicant channels are private to the applicant and the bot, even if other roles can view the `🪖・Become-Staff!` category.
 - The bot needs **Manage Channels** (it already has Administrator on this server), and must be able to send messages in `🎖️・become-staff` and post embeds in `📋・staff-applications`.
-- Open applications and cooldowns are stored in `data/applications.json`; abandoned applications expire after 30 minutes of inactivity.
+- Open applications are stored in `data/applications.json`; abandoned applications expire after 30 minutes of inactivity. There is no application cooldown.
 
 ## 4. Web panel on Wispbyte (optional)
 
@@ -124,7 +122,7 @@ The bot can also serve a small **password-protected website** that lets you send
 
 1. The console should show `Logged in as <bot name>`, `Bot presence: online — Watching Emergency Hamburg | /promote` (or your custom presence) and `Registered 12 slash commands in guild <GUILD_ID>`.
    If the web panel is configured, it should also show `Web panel listening on http://localhost:<WEB_PORT>`.
-2. Run `/version` in the server — it should show **v1.14.0**.
+2. Run `/version` in the server — it should show **v1.14.1**.
 3. Run `/setup run` (Manage Server). It should report:
    - rank roles linked (nothing created for ranks/divisions),
    - the six infraction roles **Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3** linked/created in red (`#DC2626`).

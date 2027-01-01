@@ -434,7 +434,7 @@ function buildDeniedDm({ guildName = 'the server', reason = '' } = {}) {
         description: [
           `Your staff application for **${guildName}** was **denied**.`,
           trimmed ? `\n**Reason:** ${trimmed}` : '',
-          '\nThank you for applying. You can apply again after the cooldown or when applications reopen.',
+          '\nThank you for applying. You can apply again whenever applications are open.',
         ].join('\n'),
       },
     ],
@@ -510,7 +510,7 @@ class ApplicationManager {
     logChannel = {},
     panelChannel = {},
     categoryId = '',
-    cooldownMs = 24 * 60 * 60 * 1000,
+    cooldownMs = 0,
     cooldownBypass = DEFAULT_COOLDOWN_BYPASS,
     timeoutMs = 30 * 60 * 1000,
     deleteDelayMs = 5000,
@@ -578,7 +578,7 @@ class ApplicationManager {
       }
     }
 
-    if (isRecord(raw.cooldowns)) {
+    if (this.cooldownMs > 0 && isRecord(raw.cooldowns)) {
       for (const [key, until] of Object.entries(raw.cooldowns)) {
         if (Number.isFinite(until) && until > this.now()) state.cooldowns[key] = until;
       }
@@ -650,9 +650,10 @@ class ApplicationManager {
       this.save();
     }
 
-    const cooldown = isCooldownExempt(user, this.cooldownBypass)
-      ? 0
-      : this.getCooldownRemaining(guild.id, user.id);
+    const cooldown =
+      this.cooldownMs > 0 && !isCooldownExempt(user, this.cooldownBypass)
+        ? this.getCooldownRemaining(guild.id, user.id)
+        : 0;
     if (cooldown > 0) {
       return { ok: false, error: `You can apply again in ${formatDuration(cooldown)}.` };
     }
@@ -931,8 +932,12 @@ class ApplicationManager {
     }
 
     delete this.state.open[entry.channelId];
-    this.state.cooldowns[userKey(entry.guildId, entry.userId)] =
-      this.now() + this.cooldownMs;
+    const key = userKey(entry.guildId, entry.userId);
+    if (this.cooldownMs > 0) {
+      this.state.cooldowns[key] = this.now() + this.cooldownMs;
+    } else {
+      delete this.state.cooldowns[key];
+    }
     this.save();
 
     if (channel) {

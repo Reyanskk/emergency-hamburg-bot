@@ -103,8 +103,8 @@ Rules:
 
 - Only the applicant's own messages in their private channel are accepted as answers. Each text answer must be non-empty and ≤ 1000 characters.
 - **One open application at a time** per member. Clicking Apply while one is open points to the existing channel.
-- **24-hour cooldown** after submitting (change with `STAFF_APPLICATION_COOLDOWN_HOURS`). The user **quinn.js** is always exempt (matched by username, display name or user ID ignoring case/spaces/punctuation, so `quinn.js`, `QuinnJS` and `Quinn JS` all match); add more exempt users in `STAFF_APPLICATION_COOLDOWN_BYPASS` (comma-separated usernames or IDs).
-- **30 minutes of inactivity** expires an abandoned application and closes its channel (change with `STAFF_APPLICATION_TIMEOUT_MINUTES`). Expired/cancelled applications do **not** count as submitted and do not trigger the cooldown.
+- **No cooldown** — members can apply again right away after submitting.
+- **30 minutes of inactivity** expires an abandoned application and closes its channel (change with `STAFF_APPLICATION_TIMEOUT_MINUTES`). Expired/cancelled applications do **not** count as submitted.
 - **`/apply cancel`** cancels your own open application and deletes its channel.
 - Review decisions are stored for 30 days in `data/applications.json` (pending applications are kept until reviewed).
 - If the staff-applications channel is missing or posting fails, the answers stay saved and the applicant is told to send any message in the channel to retry.
@@ -112,7 +112,7 @@ Rules:
 
 **Required intent:** the bot reads answer messages, so **Message Content Intent** must be enabled in the Discord Developer Portal (Bot → Privileged Gateway Intents). Without it the bot fails to start with a message telling you to enable it.
 
-**Channels:** `#staff-application` / `#become-staff` (panel, looked up with fallbacks), `#applications-submissions` / `#staff-applications` (final posts, looked up with fallbacks), and the parent category for applicant channels (default: the category of the panel channel). Override with `BECOME_STAFF_CHANNEL_ID`, `STAFF_APPLICATION_CHANNEL_ID` and `STAFF_APPLICATION_CATEGORY_ID`. Open applications and cooldowns are saved in `data/applications.json`, prefixes in `data/names.json`, and SSU polls in `data/ssu.json`.
+**Channels:** `#staff-application` / `#become-staff` (panel, looked up with fallbacks), `#applications-submissions` / `#staff-applications` (final posts, looked up with fallbacks), and the parent category for applicant channels (default: the category of the panel channel). Override with `BECOME_STAFF_CHANNEL_ID`, `STAFF_APPLICATION_CHANNEL_ID` and `STAFF_APPLICATION_CATEGORY_ID`. Open applications are saved in `data/applications.json`, prefixes in `data/names.json`, and SSU polls in `data/ssu.json`.
 
 ---
 
@@ -274,8 +274,6 @@ If a rank or division role is missing, `/setup run` lists it. Create it in **Ser
 | `BECOME_STAFF_CHANNEL_ID` / `BECOME_STAFF_CHANNEL_NAME` | optional | Where `/apply setup` posts the panel; default name `become-staff` (matches `🎖️・become-staff`), falls back to `staff-application` |
 | `STAFF_APPLICATION_CHANNEL_ID` / `STAFF_APPLICATION_CHANNEL_NAME` | optional | Where finished applications are posted; default name `staff-applications` (matches `📋・staff-applications`), falls back to `applications-submissions` / `application-submissions` |
 | `STAFF_APPLICATION_CATEGORY_ID` | optional | Category for applicant channels; default is the category of the become-staff channel |
-| `STAFF_APPLICATION_COOLDOWN_HOURS` | optional | Hours before a member can apply again after submitting; default `24` |
-| `STAFF_APPLICATION_COOLDOWN_BYPASS` | optional | Comma-separated usernames, display names or user IDs exempt from the cooldown. `quinn.js` and `lostinher` are always exempt |
 | `STAFF_TEAM_ROLE_ID` / `STAFF_TEAM_ROLE_NAME` | optional | Staff role given on acceptance; default name `Staff Team🛡️` (emoji/punctuation ignored when matching, so `Staff Team` also matches). Trial Moderator and Moderation Division come from the rank chain |
 | `STAFF_APPLICATION_TIMEOUT_MINUTES` | optional | Inactivity minutes before an abandoned application expires; default `30` |
 | `BOT_STATUS` | optional | Bot status: `online` (default), `idle`, `dnd`, `invisible` |

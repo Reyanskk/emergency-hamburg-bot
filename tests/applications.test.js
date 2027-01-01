@@ -1068,6 +1068,41 @@ test('isCooldownExempt matches lostinher / quinn.js by username, display name, t
   );
 });
 
+test('cooldown is off by default so members can reapply immediately', async () => {
+  const harness = makeHarness({ cooldownMs: 0 });
+  const { manager, guild } = harness;
+
+  await submitFullApplication(harness, APPLICANT);
+  assert.equal(manager.getCooldownRemaining('111', '42'), 0);
+
+  const again = await manager.startApplication(guild, APPLICANT);
+  assert.equal(again.ok, true);
+
+  const other = { id: '77', username: 'RegularUser', tag: 'regular#0001' };
+  await submitFullApplication(harness, other);
+  assert.equal(manager.getCooldownRemaining('111', '77'), 0);
+  const otherAgain = await manager.startApplication(guild, other);
+  assert.equal(otherAgain.ok, true);
+});
+
+test('saved cooldowns are ignored when cooldowns are disabled', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eh-app-'));
+  try {
+    const future = Date.parse('2027-01-01T00:00:00.000Z') + 24 * 60 * 60 * 1000;
+    fs.writeFileSync(
+      path.join(dataDir, 'applications.json'),
+      JSON.stringify({ open: {}, cooldowns: { '111:42': future }, reviews: {} }),
+    );
+    const harness = makeHarness({ dataDir, cooldownMs: 0 });
+    const { manager, guild } = harness;
+    assert.equal(manager.getCooldownRemaining('111', '42'), 0);
+    const result = await manager.startApplication(guild, APPLICANT);
+    assert.equal(result.ok, true);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
 test('lostinher can reapply immediately after submitting while others keep the cooldown', async () => {
   const harness = makeHarness({ cooldownBypass: DEFAULT_COOLDOWN_BYPASS });
   const { manager, guild } = harness;

@@ -36,11 +36,11 @@ function envNumber(name, fallback) {
   return Number.isFinite(num) && num >= 0 ? num : fallback;
 }
 
-const applicationCooldownHours = envNumber('STAFF_APPLICATION_COOLDOWN_HOURS', 24);
+// Staff application cooldown is disabled: members can always apply again
+// right away. (STAFF_APPLICATION_COOLDOWN_HOURS is intentionally ignored.)
+const applicationCooldownHours = 0;
 const applicationTimeoutMinutes = envNumber('STAFF_APPLICATION_TIMEOUT_MINUTES', 30);
-// Members who never get the post-submission cooldown. "quinn.js" (and the
-// earlier "lostinher" name) is exempt by default; add more usernames, display
-// names or user IDs in STAFF_APPLICATION_COOLDOWN_BYPASS (comma-separated).
+// Kept for compatibility; not used while the cooldown is disabled.
 const applicationCooldownBypass = [
   ...new Set([...envList('STAFF_APPLICATION_COOLDOWN_BYPASS'), 'quinn.js', 'lostinher']),
 ];
