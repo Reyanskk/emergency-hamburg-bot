@@ -3,6 +3,7 @@
 require('dotenv').config();
 
 const path = require('path');
+const { DEFAULT_MODEL } = require('./gemini');
 
 function envText(name, fallback = '') {
   const value = String(process.env[name] ?? '').trim();
@@ -80,6 +81,13 @@ const config = {
         keywords: ['ted'],
       },
     ],
+  },
+
+  // Gemini API for the /ai slash command. Commands are only registered when
+  // GEMINI_API_KEY (or GOOGLE_API_KEY) is set.
+  gemini: {
+    apiKey: envText('GEMINI_API_KEY') || envText('GOOGLE_API_KEY'),
+    model: envText('GEMINI_MODEL', DEFAULT_MODEL),
   },
 
   web,

@@ -5,8 +5,8 @@ const assert = require('node:assert/strict');
 
 const config = require('../config');
 
-test('config only exposes auto reactions, presence and web panel settings', () => {
-  for (const key of ['token', 'guildId', 'dataDir', 'presence', 'autoReactions', 'web']) {
+test('config only exposes auto reactions, presence, Gemini and web panel settings', () => {
+  for (const key of ['token', 'guildId', 'dataDir', 'presence', 'autoReactions', 'gemini', 'web']) {
     assert.ok(key in config, `missing config.${key}`);
   }
   for (const key of [
@@ -31,4 +31,9 @@ test('config only exposes auto reactions, presence and web panel settings', () =
   );
   assert.equal(typeof config.presence.status, 'string');
   assert.equal(typeof config.web.port, 'number');
+  assert.equal(typeof config.gemini.apiKey, 'string');
+  assert.equal(typeof config.gemini.model, 'string');
+  if (!process.env.GEMINI_MODEL) {
+    assert.equal(config.gemini.model, 'gemini-2.5-flash');
+  }
 });

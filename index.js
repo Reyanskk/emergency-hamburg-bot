@@ -7,10 +7,13 @@ const config = require('./config');
 const { buildPresencePayload, describePresence } = require('./presence');
 const { createAutoReacter } = require('./autoreact');
 const { startWebServer } = require('./web');
+const { createGeminiClient } = require('./gemini');
+const { buildAiCommands, handleAiCommand, handleAiPrefixMessage } = require('./ai-commands');
 
 let client = null;
 let webServer = null;
 let autoReacter = null;
+let gemini = null;
 let rest = null;
 
 async function startWebPanel(readyClient) {
@@ -37,20 +40,25 @@ async function startWebPanel(readyClient) {
   }
 }
 
-// All slash commands were removed from the bot; clear any that still exist in
-// Discord from earlier versions.
-async function clearSlashCommands(readyClient) {
+// Registers /ai commands in every server the bot is in (instant). When no
+// Gemini key is configured this clears leftover slash commands instead.
+async function registerSlashCommands(readyClient) {
   const appId = readyClient.user.id;
+  const body = gemini ? buildAiCommands() : [];
   const guildIds = new Set();
   if (config.guildId) guildIds.add(config.guildId);
   for (const id of readyClient.guilds.cache.keys()) guildIds.add(id);
 
   for (const guildId of guildIds) {
     try {
-      await rest.put(Routes.applicationGuildCommands(appId, guildId), { body: [] });
-      console.log(`Cleared slash commands in guild ${guildId}.`);
+      await rest.put(Routes.applicationGuildCommands(appId, guildId), { body });
+      console.log(
+        body.length
+          ? `Registered ${body.length} slash command(s) in guild ${guildId}.`
+          : `Cleared slash commands in guild ${guildId}.`,
+      );
     } catch (error) {
-      console.warn(`Could not clear slash commands in guild ${guildId}:`, error.message || error);
+      console.warn(`Could not update slash commands in guild ${guildId}:`, error.message || error);
     }
   }
 
@@ -74,6 +82,16 @@ async function start() {
     dataFile: path.join(config.dataDir, 'autoreactions.json'),
   });
 
+  if (config.gemini.apiKey) {
+    gemini = createGeminiClient({
+      apiKey: config.gemini.apiKey,
+      model: config.gemini.model,
+    });
+    console.log(`AI command /ai enabled (model: ${config.gemini.model}).`);
+  } else {
+    console.warn('GEMINI_API_KEY is missing — /ai command is disabled.');
+  }
+
   client = new Client({
     intents: [
       GatewayIntentBits.Guilds,
@@ -90,17 +108,30 @@ async function start() {
       console.warn('Could not set presence:', error.message),
     );
 
-    await clearSlashCommands(readyClient);
+    await registerSlashCommands(readyClient);
     await startWebPanel(readyClient);
   });
 
+  // /ai ask and /ai imagine slash commands.
+  client.on(Events.InteractionCreate, (interaction) => {
+    if (!interaction.isChatInputCommand() || interaction.commandName !== 'ai') return;
+    handleAiCommand(interaction, gemini).catch((error) =>
+      console.warn('AI command handler failed:', error.message || error),
+    );
+  });
+
   // Auto-reaction pings: react when a configured member is pinged or a trigger
-  // keyword is said in a server message.
+  // keyword is said in a server message. Also handles the ".ai <prompt>" text
+  // command (same behaviour as /ai).
   client.on(Events.MessageCreate, (message) => {
-    if (!autoReacter || !config.autoReactions.enabled) return;
-    autoReacter
-      .handleMessage(message)
-      .catch((error) => console.warn('Auto-reaction handler failed:', error.message || error));
+    if (autoReacter && config.autoReactions.enabled) {
+      autoReacter
+        .handleMessage(message)
+        .catch((error) => console.warn('Auto-reaction handler failed:', error.message || error));
+    }
+    handleAiPrefixMessage(message, gemini).catch((error) =>
+      console.warn('AI prefix handler failed:', error.message || error),
+    );
   });
 
   client.on(Events.Error, (error) => console.error('Client error:', error));

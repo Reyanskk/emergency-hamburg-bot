@@ -1,0 +1,337 @@
+'use strict';
+
+const { SlashCommandBuilder, MessageFlags, ChannelType } = require('discord.js');
+
+const REPLY_CHUNK_SIZE = 1900;
+const MAX_REPLY_CHUNKS = 5;
+const CHAT_MAX_TURNS = 8;
+const CHAT_TTL_MS = 2 * 60 * 60 * 1000;
+const CHAT_MAX_SESSIONS = 500;
+const MAX_CHANNELS_IN_CONTEXT = 250;
+
+function buildAiCommands() {
+  return [
+    new SlashCommandBuilder()
+      .setName('ai')
+      .setDescription('Ask Gemini AI (it knows this server’s channels)')
+      .addStringOption((option) =>
+        option
+          .setName('prompt')
+          .setDescription('What do you want to ask?')
+          .setRequired(true)
+          .setMaxLength(4000),
+      )
+      .toJSON(),
+  ];
+}
+
+function chunkText(text, size = REPLY_CHUNK_SIZE) {
+  const value = String(text ?? '').trim();
+  if (!value) return [];
+  const chunks = [];
+  let rest = value;
+  while (rest.length > size) {
+    let cut = rest.lastIndexOf('\n', size);
+    if (cut < size * 0.5) cut = rest.lastIndexOf(' ', size);
+    if (cut < size * 0.5) cut = size;
+    chunks.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut).trimStart();
+  }
+  if (rest) chunks.push(rest);
+  return chunks;
+}
+
+function cleanLine(text, max = 160) {
+  const value = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (value.length <= max) return value;
+  return `${value.slice(0, Math.max(0, max - 1))}…`;
+}
+
+function channelTypeLabel(type) {
+  if (type === ChannelType.GuildText) return 'text';
+  if (type === ChannelType.GuildAnnouncement) return 'announcement';
+  if (type === ChannelType.GuildVoice) return 'voice';
+  if (type === ChannelType.GuildStageVoice) return 'stage';
+  if (type === ChannelType.GuildForum) return 'forum';
+  if (ChannelType.GuildMedia !== undefined && type === ChannelType.GuildMedia) return 'media';
+  return 'other';
+}
+
+// Builds a compact text map of the server's categories and channels so the AI
+// can point members at the right channel with a real <#id> mention.
+function buildChannelContext(guild, { maxChannels = MAX_CHANNELS_IN_CONTEXT } = {}) {
+  const cache = guild?.channels?.cache;
+  if (!cache || typeof cache.values !== 'function') return '';
+
+  const all = [...cache.values()].filter(
+    (channel) => channel && typeof channel.name === 'string' && channel.id,
+  );
+  const byPosition = (a, b) => (a.rawPosition ?? 0) - (b.rawPosition ?? 0);
+  const categories = all
+    .filter((channel) => channel.type === ChannelType.GuildCategory)
+    .sort(byPosition);
+  const normal = all.filter((channel) => channel.type !== ChannelType.GuildCategory).sort(byPosition);
+  const categoryIds = new Set(categories.map((category) => category.id));
+
+  const lines = [];
+  let count = 0;
+  let omitted = 0;
+
+  function describeChannel(channel) {
+    if (count >= maxChannels) {
+      omitted += 1;
+      return null;
+    }
+    count += 1;
+    const bits = [`- <#${channel.id}> (${channelTypeLabel(channel.type)})`];
+    if (channel.nsfw) bits.push('[NSFW]');
+    const topic = cleanLine(channel.topic, 160);
+    if (topic) bits.push(`— ${topic}`);
+    return bits.join(' ');
+  }
+
+  for (const category of categories) {
+    lines.push(`Category: ${cleanLine(category.name, 80)}`);
+    const children = normal.filter((channel) => channel.parentId === category.id);
+    for (const child of children) {
+      const line = describeChannel(child);
+      if (line) lines.push(line);
+    }
+  }
+
+  const loose = normal.filter((channel) => !channel.parentId || !categoryIds.has(channel.parentId));
+  if (loose.length) {
+    lines.push('Uncategorized:');
+    for (const channel of loose) {
+      const line = describeChannel(channel);
+      if (line) lines.push(line);
+    }
+  }
+
+  if (omitted) lines.push(`(${omitted} more channel(s) omitted.)`);
+  return lines.join('\n');
+}
+
+function buildSystemInstruction(guild) {
+  const guildName = cleanLine(guild?.name, 80) || 'this server';
+  const channelContext = buildChannelContext(guild);
+  const intro = `You are Reaction Roles, a helpful assistant for members of the Discord server "${guildName}".`;
+  const channelGuidance = channelContext
+    ? `Help members with questions about the server, especially finding the right channel (rules, announcements, support, reports, applications, general chat, etc.).
+When recommending a channel, use its exact channel mention from the list below (for example <#123456789012345678>). Only recommend channels from the list — never invent channels, names or IDs. If nothing fits well, say you are not sure and suggest the closest matches.
+
+Server channel list:
+${channelContext}`
+    : 'The server channel list is not available right now. If asked about specific channels, tell the member to check the channel list in Discord.';
+
+  return `${intro}
+${channelGuidance}
+
+Keep answers concise, friendly and useful. Format for Discord: short paragraphs or bullet points, no markdown tables. Never use @everyone or @here mentions.`;
+}
+
+function createChatStore({
+  maxTurns = CHAT_MAX_TURNS,
+  ttlMs = CHAT_TTL_MS,
+  maxSessions = CHAT_MAX_SESSIONS,
+  now = Date.now,
+} = {}) {
+  const sessions = new Map();
+
+  function prune(current) {
+    for (const [key, session] of sessions) {
+      if (current - session.updatedAt > ttlMs) sessions.delete(key);
+    }
+    while (sessions.size > maxSessions) {
+      const oldest = sessions.keys().next().value;
+      if (oldest === undefined) break;
+      sessions.delete(oldest);
+    }
+  }
+
+  return {
+    history(key) {
+      const current = now();
+      prune(current);
+      const session = sessions.get(key);
+      if (!session || current - session.updatedAt > ttlMs) {
+        sessions.delete(key);
+        return [];
+      }
+      return session.messages.map((entry) => ({ ...entry }));
+    },
+    append(key, userText, modelText) {
+      const current = now();
+      const session = sessions.get(key) || { messages: [], updatedAt: current };
+      session.messages.push(
+        { role: 'user', text: String(userText ?? '') },
+        { role: 'model', text: String(modelText ?? '') },
+      );
+      const maxMessages = maxTurns * 2;
+      if (session.messages.length > maxMessages) {
+        session.messages = session.messages.slice(-maxMessages);
+      }
+      session.updatedAt = current;
+      sessions.delete(key);
+      sessions.set(key, session);
+      prune(current);
+    },
+    reset(key) {
+      sessions.delete(key);
+    },
+    size() {
+      return sessions.size;
+    },
+  };
+}
+
+const defaultChatStore = createChatStore();
+
+function chatKey(interaction) {
+  return `${interaction.guildId || 'dm'}:${interaction.channelId || 'dm'}:${interaction.user?.id || 'user'}`;
+}
+
+async function replyWithChunks(interaction, text) {
+  const chunks = chunkText(text).slice(0, MAX_REPLY_CHUNKS);
+  if (!chunks.length) chunks.push('No response.');
+  await interaction.editReply({
+    content: chunks[0],
+    allowedMentions: { parse: [] },
+  });
+  for (const chunk of chunks.slice(1)) {
+    await interaction.followUp({
+      content: chunk,
+      allowedMentions: { parse: [] },
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+}
+
+// Matches ".ai <prompt>" (also ".ai" alone for usage help). Case-insensitive.
+const AI_PREFIX_PATTERN = /^\.ai(?:\s+([\s\S]+))?$/i;
+
+function parseAiPrefix(content) {
+  if (typeof content !== 'string') return null;
+  const match = AI_PREFIX_PATTERN.exec(content.trim());
+  if (!match) return null;
+  return (match[1] || '').trim();
+}
+
+async function handleAiCommand(interaction, gemini, { chatStore = defaultChatStore } = {}) {
+  if (!interaction?.isChatInputCommand?.() || interaction.commandName !== 'ai') return false;
+
+  try {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  } catch (error) {
+    console.warn('Could not defer AI reply:', error.message || error);
+    return true;
+  }
+
+  try {
+    if (!gemini) {
+      await interaction.editReply({
+        content: 'AI is not configured. Add GEMINI_API_KEY and restart the bot.',
+        allowedMentions: { parse: [] },
+      });
+      return true;
+    }
+
+    const prompt = interaction.options.getString('prompt', true);
+    const key = chatKey(interaction);
+    const history = chatStore.history(key);
+    const systemInstruction = buildSystemInstruction(interaction.guild);
+    const result = await gemini.ask({ prompt, history, systemInstruction });
+    const replyText = result.text || '';
+    await replyWithChunks(interaction, replyText || 'Gemini returned an empty response.');
+    if (replyText) chatStore.append(key, prompt, replyText);
+    return true;
+  } catch (error) {
+    const isSafe = error?.name === 'GeminiError';
+    if (!isSafe) {
+      console.warn('AI command failed:', error?.message || error);
+    }
+    try {
+      await interaction.editReply({
+        content: isSafe
+          ? error.message
+          : 'Something went wrong while talking to Gemini. Try again.',
+        allowedMentions: { parse: [] },
+      });
+    } catch (replyError) {
+      console.warn('Could not send AI error reply:', replyError.message || replyError);
+    }
+    return true;
+  }
+}
+
+// Handles ".ai <prompt>" messages. Shares conversation history with /ai for
+// the same user and channel.
+async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatStore } = {}) {
+  if (!message || message.author?.bot || message.webhookId) return false;
+  const prompt = parseAiPrefix(message.content);
+  if (prompt === null) return false;
+
+  const sendReply = (content) =>
+    Promise.resolve(
+      message.reply({ content, allowedMentions: { parse: [], repliedUser: false } }),
+    ).catch((error) => console.warn('Could not send .ai reply:', error.message || error));
+
+  if (!prompt) {
+    await sendReply('Usage: `.ai <prompt>`');
+    return true;
+  }
+  if (!gemini) {
+    await sendReply('AI is not configured. Add GEMINI_API_KEY and restart the bot.');
+    return true;
+  }
+
+  await Promise.resolve(message.channel?.sendTyping?.()).catch(() => {});
+
+  try {
+    const key = chatKey({
+      guildId: message.guildId,
+      channelId: message.channelId,
+      user: message.author,
+    });
+    const history = chatStore.history(key);
+    const systemInstruction = buildSystemInstruction(message.guild);
+    const result = await gemini.ask({ prompt, history, systemInstruction });
+    const replyText = result.text || '';
+    if (!replyText) {
+      await sendReply('Gemini returned an empty response.');
+      return true;
+    }
+    const chunks = chunkText(replyText).slice(0, MAX_REPLY_CHUNKS);
+    await sendReply(chunks[0]);
+    for (const chunk of chunks.slice(1)) {
+      await Promise.resolve(
+        message.channel.send({ content: chunk, allowedMentions: { parse: [] } }),
+      ).catch((error) => console.warn('Could not send .ai follow-up:', error.message || error));
+    }
+    chatStore.append(key, prompt, replyText);
+    return true;
+  } catch (error) {
+    const isSafe = error?.name === 'GeminiError';
+    if (!isSafe) {
+      console.warn('AI prefix command failed:', error?.message || error);
+    }
+    await sendReply(
+      isSafe ? error.message : 'Something went wrong while talking to Gemini. Try again.',
+    );
+    return true;
+  }
+}
+
+module.exports = {
+  CHAT_MAX_TURNS,
+  CHAT_TTL_MS,
+  AI_PREFIX_PATTERN,
+  buildAiCommands,
+  chunkText,
+  parseAiPrefix,
+  buildChannelContext,
+  buildSystemInstruction,
+  createChatStore,
+  handleAiCommand,
+  handleAiPrefixMessage,
+};

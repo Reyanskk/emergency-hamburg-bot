@@ -1,0 +1,412 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { ChannelType, MessageFlags } = require('discord.js');
+
+const {
+  buildAiCommands,
+  buildChannelContext,
+  buildSystemInstruction,
+  createChatStore,
+  chunkText,
+  handleAiCommand,
+  handleAiPrefixMessage,
+  parseAiPrefix,
+} = require('../ai-commands');
+const { GeminiError } = require('../gemini');
+
+function makeChannel(id, name, type, extra = {}) {
+  return {
+    id,
+    name,
+    type,
+    rawPosition: extra.rawPosition ?? 0,
+    parentId: extra.parentId ?? null,
+    topic: extra.topic ?? null,
+    nsfw: extra.nsfw ?? false,
+  };
+}
+
+function makeGuild() {
+  const channels = [
+    makeChannel('10', '📢 information', ChannelType.GuildCategory, { rawPosition: 0 }),
+    makeChannel('101', 'rules', ChannelType.GuildText, {
+      rawPosition: 1,
+      parentId: '10',
+      topic: 'Read these first',
+    }),
+    makeChannel('102', 'announcements', ChannelType.GuildAnnouncement, {
+      rawPosition: 2,
+      parentId: '10',
+    }),
+    makeChannel('20', '💬 community', ChannelType.GuildCategory, { rawPosition: 3 }),
+    makeChannel('201', 'general-chat', ChannelType.GuildText, {
+      rawPosition: 4,
+      parentId: '20',
+      topic: 'Talk   here\nnicely',
+    }),
+    makeChannel('202', 'support', ChannelType.GuildText, {
+      rawPosition: 5,
+      parentId: '20',
+      nsfw: true,
+    }),
+    makeChannel('301', 'lonely-voice', ChannelType.GuildVoice, { rawPosition: 6 }),
+  ];
+  return {
+    name: 'TRP | Texas Roleplay',
+    channels: { cache: new Map(channels.map((channel) => [channel.id, channel])) },
+  };
+}
+
+function makeInteraction({
+  prompt = 'hello',
+  guild = makeGuild(),
+  guildId = '1',
+  channelId = '99',
+  userId = '42',
+} = {}) {
+  const calls = { defer: [], edits: [], followUps: [] };
+  return {
+    commandName: 'ai',
+    guildId,
+    channelId,
+    guild,
+    user: { id: userId },
+    isChatInputCommand: () => true,
+    options: {
+      getSubcommand: () => {
+        throw new Error('no subcommands');
+      },
+      getString: (name, required) => {
+        if (name === 'prompt') return prompt;
+        if (required) throw new Error(`missing string ${name}`);
+        return null;
+      },
+    },
+    calls,
+    deferReply: async (options) => {
+      calls.defer.push(options || {});
+    },
+    editReply: async (payload) => {
+      calls.edits.push(payload);
+    },
+    followUp: async (payload) => {
+      calls.followUps.push(payload);
+    },
+  };
+}
+
+test('/ai is a single command with just a required prompt option', () => {
+  const commands = buildAiCommands();
+  assert.equal(commands.length, 1);
+  const command = commands[0];
+  assert.equal(command.name, 'ai');
+  assert.equal(command.options.length, 1);
+  assert.equal(command.options[0].name, 'prompt');
+  assert.equal(command.options[0].type, 3);
+  assert.equal(command.options[0].required, true);
+  assert.equal(command.options[0].max_length, 4000);
+});
+
+test('buildChannelContext lists categories, mentions, types, topics and loose channels', () => {
+  const context = buildChannelContext(makeGuild());
+  assert.match(context, /Category: 📢 information/);
+  assert.match(context, /Category: 💬 community/);
+  assert.match(context, /<#101> \(text\) — Read these first/);
+  assert.match(context, /<#102> \(announcement\)/);
+  assert.match(context, /<#201> \(text\) — Talk here nicely/);
+  assert.match(context, /<#202> \(text\) \[NSFW\]/);
+  assert.match(context, /Uncategorized:\n- <#301> \(voice\)/);
+  assert.equal(context.indexOf('📢 information') < context.indexOf('💬 community'), true);
+  assert.equal(context.indexOf('<#101>') < context.indexOf('<#102>'), true);
+
+  assert.equal(buildChannelContext(null), '');
+  const capped = buildChannelContext(makeGuild(), { maxChannels: 2 });
+  assert.match(capped, /\(3 more channel\(s\) omitted\.\)/);
+});
+
+test('buildSystemInstruction includes server name and channel list guidance', () => {
+  const instruction = buildSystemInstruction(makeGuild());
+  assert.match(instruction, /TRP \| Texas Roleplay/);
+  assert.match(instruction, /<#101>/);
+  assert.match(instruction, /never invent/i);
+  assert.match(instruction, /@everyone/);
+
+  const fallback = buildSystemInstruction(null);
+  assert.match(fallback, /not available right now/i);
+});
+
+test('createChatStore keeps bounded history, expires old chats and resets', () => {
+  let clock = 1000;
+  const store = createChatStore({ maxTurns: 2, ttlMs: 500, maxSessions: 2, now: () => clock });
+
+  assert.deepEqual(store.history('a'), []);
+  store.append('a', 'hi', 'hello');
+  store.append('a', 'how are you', 'good');
+  assert.deepEqual(store.history('a'), [
+    { role: 'user', text: 'hi' },
+    { role: 'model', text: 'hello' },
+    { role: 'user', text: 'how are you' },
+    { role: 'model', text: 'good' },
+  ]);
+
+  store.append('a', 'third', 'reply');
+  assert.equal(store.history('a').length, 4);
+  assert.equal(store.history('a')[0].text, 'how are you');
+  assert.equal(store.history('a')[3].text, 'reply');
+
+  clock += 501;
+  assert.deepEqual(store.history('a'), []);
+
+  store.append('a', '1', '1');
+  store.append('b', '2', '2');
+  store.append('c', '3', '3');
+  assert.equal(store.size(), 2);
+  assert.deepEqual(store.history('a'), []);
+  assert.equal(store.history('b').length, 2);
+  assert.equal(store.history('c').length, 2);
+
+  store.reset('c');
+  assert.equal(store.size(), 1);
+});
+
+test('chunkText splits long replies on boundaries', () => {
+  const chunks = chunkText('a '.repeat(1200), 100);
+  assert.equal(chunks.length > 1, true);
+  for (const chunk of chunks) assert.equal(chunk.length <= 100, true);
+  assert.deepEqual(chunkText('   '), []);
+});
+
+test('handleAiCommand sends the prompt with channel context and remains private', async () => {
+  const calls = [];
+  const gemini = {
+    ask: async (input) => {
+      calls.push(input);
+      return { text: 'Check <#202> for support.' };
+    },
+  };
+  const interaction = makeInteraction({ prompt: 'where do I get support?' });
+  const handled = await handleAiCommand(interaction, gemini, { chatStore: createChatStore() });
+  assert.equal(handled, true);
+  assert.equal(interaction.calls.defer[0].flags, MessageFlags.Ephemeral);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].prompt, 'where do I get support?');
+  assert.match(calls[0].systemInstruction, /<#202>/);
+  assert.deepEqual(calls[0].history, []);
+  assert.equal(interaction.calls.edits[0].content, 'Check <#202> for support.');
+  assert.deepEqual(interaction.calls.edits[0].allowedMentions, { parse: [] });
+});
+
+test('/ai remembers the conversation per user and channel', async () => {
+  const store = createChatStore();
+  const seen = [];
+  const gemini = {
+    ask: async (input) => {
+      seen.push(input);
+      return { text: seen.length === 1 ? 'First reply' : 'Second reply' };
+    },
+  };
+
+  const first = makeInteraction({ prompt: 'I am new' });
+  await handleAiCommand(first, gemini, { chatStore: store });
+  assert.deepEqual(seen[0].history, []);
+
+  const second = makeInteraction({ prompt: 'Where are rules?' });
+  await handleAiCommand(second, gemini, { chatStore: store });
+  assert.deepEqual(seen[1].history, [
+    { role: 'user', text: 'I am new' },
+    { role: 'model', text: 'First reply' },
+  ]);
+  assert.match(seen[1].systemInstruction, /<#101>/);
+
+  // A different user in the same channel has their own conversation.
+  const otherUser = makeInteraction({ prompt: 'Hi', userId: '43' });
+  await handleAiCommand(otherUser, gemini, { chatStore: store });
+  assert.deepEqual(seen[2].history, []);
+
+  // A different channel has its own conversation too.
+  const otherChannel = makeInteraction({ prompt: 'Hi', channelId: '100' });
+  await handleAiCommand(otherChannel, gemini, { chatStore: store });
+  assert.deepEqual(seen[3].history, []);
+});
+
+test('/ai splits long answers into private follow-ups', async () => {
+  const longText = `${'word '.repeat(500)}\n${'more '.repeat(500)}`;
+  const gemini = { ask: async () => ({ text: longText }) };
+  const interaction = makeInteraction({ prompt: 'long' });
+  await handleAiCommand(interaction, gemini, { chatStore: createChatStore() });
+  assert.equal(interaction.calls.edits.length, 1);
+  assert.equal(interaction.calls.followUps.length > 0, true);
+  for (const followUp of interaction.calls.followUps) {
+    assert.equal(followUp.flags, MessageFlags.Ephemeral);
+    assert.deepEqual(followUp.allowedMentions, { parse: [] });
+  }
+});
+
+test('handleAiCommand surfaces errors safely and reports missing configuration', async () => {
+  const failing = {
+    ask: async () => {
+      throw new GeminiError('Gemini rate limit or quota exceeded. Try again later.', {
+        status: 429,
+        code: 'rate_limited',
+      });
+    },
+  };
+  const rateLimited = makeInteraction({ prompt: 'hi' });
+  await handleAiCommand(rateLimited, failing, { chatStore: createChatStore() });
+  assert.match(rateLimited.calls.edits[0].content, /rate limit/i);
+
+  const crashing = {
+    ask: async () => {
+      throw new Error('internal secret detail');
+    },
+  };
+  const crashed = makeInteraction({ prompt: 'hi' });
+  await handleAiCommand(crashed, crashing, { chatStore: createChatStore() });
+  assert.equal(crashed.calls.edits[0].content, 'Something went wrong while talking to Gemini. Try again.');
+
+  const missing = makeInteraction({ prompt: 'hi' });
+  await handleAiCommand(missing, null, { chatStore: createChatStore() });
+  assert.match(missing.calls.edits[0].content, /GEMINI_API_KEY/);
+
+  const other = makeInteraction({ prompt: 'hi' });
+  other.commandName = 'other';
+  assert.equal(await handleAiCommand(other, null, { chatStore: createChatStore() }), false);
+});
+
+function makeMessage({
+  content = '.ai hello',
+  guild = makeGuild(),
+  guildId = '1',
+  channelId = '99',
+  userId = '42',
+  bot = false,
+} = {}) {
+  const calls = { replies: [], sends: [], typing: 0 };
+  return {
+    content,
+    guild,
+    guildId,
+    channelId,
+    webhookId: null,
+    author: { id: userId, bot },
+    channel: {
+      sendTyping: async () => {
+        calls.typing += 1;
+      },
+      send: async (payload) => {
+        calls.sends.push(payload);
+      },
+    },
+    calls,
+    reply: async (payload) => {
+      calls.replies.push(payload);
+    },
+  };
+}
+
+test('parseAiPrefix matches ".ai <prompt>" only', () => {
+  assert.equal(parseAiPrefix('.ai where are the rules?'), 'where are the rules?');
+  assert.equal(parseAiPrefix('  .AI   hello  '), 'hello');
+  assert.equal(parseAiPrefix('.ai\nhello\nworld'), 'hello\nworld');
+  assert.equal(parseAiPrefix('.ai'), '');
+  assert.equal(parseAiPrefix('.ai   '), '');
+  assert.equal(parseAiPrefix('.aihello'), null);
+  assert.equal(parseAiPrefix('hey .ai hello'), null);
+  assert.equal(parseAiPrefix('hello'), null);
+  assert.equal(parseAiPrefix(undefined), null);
+});
+
+test('.ai replies with channel-aware Gemini answers and shares chat history with /ai', async () => {
+  const store = createChatStore();
+  const seen = [];
+  const gemini = {
+    ask: async (input) => {
+      seen.push(input);
+      return { text: seen.length === 1 ? 'First answer' : 'Second answer' };
+    },
+  };
+
+  const first = makeMessage({ content: '.ai where are the rules?' });
+  assert.equal(await handleAiPrefixMessage(first, gemini, { chatStore: store }), true);
+  assert.equal(seen[0].prompt, 'where are the rules?');
+  assert.deepEqual(seen[0].history, []);
+  assert.match(seen[0].systemInstruction, /<#101>/);
+  assert.equal(first.calls.typing, 1);
+  assert.equal(first.calls.replies[0].content, 'First answer');
+  assert.deepEqual(first.calls.replies[0].allowedMentions, { parse: [], repliedUser: false });
+
+  // /ai sees the previous .ai turn for the same user and channel.
+  const slash = makeInteraction({ prompt: 'and where is support?' });
+  await handleAiCommand(slash, gemini, { chatStore: store });
+  assert.deepEqual(seen[1].history, [
+    { role: 'user', text: 'where are the rules?' },
+    { role: 'model', text: 'First answer' },
+  ]);
+
+  // .ai sees the previous /ai turn too.
+  const third = makeMessage({ content: '.ai thanks', userId: '42' });
+  await handleAiPrefixMessage(third, gemini, { chatStore: store });
+  assert.equal(seen[2].history.length, 4);
+});
+
+test('.ai ignores bots and other messages, and shows usage on an empty prompt', async () => {
+  const gemini = { ask: async () => ({ text: 'nope' }) };
+  const botMessage = makeMessage({ content: '.ai hi', bot: true });
+  assert.equal(await handleAiPrefixMessage(botMessage, gemini, { chatStore: createChatStore() }), false);
+  assert.equal(botMessage.calls.replies.length, 0);
+
+  const normal = makeMessage({ content: 'hello everyone' });
+  assert.equal(await handleAiPrefixMessage(normal, gemini, { chatStore: createChatStore() }), false);
+  assert.equal(normal.calls.replies.length, 0);
+
+  const empty = makeMessage({ content: '.ai' });
+  await handleAiPrefixMessage(empty, gemini, { chatStore: createChatStore() });
+  assert.match(empty.calls.replies[0].content, /Usage: `\.ai <prompt>`/);
+});
+
+test('.ai splits long answers, reports errors and handles missing configuration', async () => {
+  const store = createChatStore();
+  const longText = `${'word '.repeat(500)}\n${'more '.repeat(500)}`;
+  const longMessage = makeMessage({ content: '.ai long' });
+  await handleAiPrefixMessage(longMessage, { ask: async () => ({ text: longText }) }, { chatStore: store });
+  assert.equal(longMessage.calls.replies.length, 1);
+  assert.equal(longMessage.calls.sends.length > 0, true);
+  for (const send of longMessage.calls.sends) {
+    assert.deepEqual(send.allowedMentions, { parse: [] });
+  }
+
+  const rateLimited = makeMessage({ content: '.ai hi' });
+  await handleAiPrefixMessage(
+    rateLimited,
+    {
+      ask: async () => {
+        throw new GeminiError('Gemini rate limit or quota exceeded. Try again later.', {
+          code: 'rate_limited',
+        });
+      },
+    },
+    { chatStore: store },
+  );
+  assert.match(rateLimited.calls.replies[0].content, /rate limit/i);
+
+  const crashed = makeMessage({ content: '.ai hi' });
+  await handleAiPrefixMessage(
+    crashed,
+    {
+      ask: async () => {
+        throw new Error('secret internals');
+      },
+    },
+    { chatStore: store },
+  );
+  assert.equal(
+    crashed.calls.replies[0].content,
+    'Something went wrong while talking to Gemini. Try again.',
+  );
+
+  const missing = makeMessage({ content: '.ai hi' });
+  await handleAiPrefixMessage(missing, null, { chatStore: store });
+  assert.match(missing.calls.replies[0].content, /GEMINI_API_KEY/);
+});
