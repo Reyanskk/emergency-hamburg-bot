@@ -19,6 +19,7 @@ const {
   extractPersonQueries,
   extractTagQueries,
   buildKnownMembersSection,
+  buildDirectMemberReply,
   sanitizeAiReply,
   knownMemberTag,
   createChatStore,
@@ -1038,10 +1039,11 @@ test('resolveKnownMembers builds a known-people section for Kyro, Rey and Ted', 
   assert.match(section, /never reply "You are \.\.\."/);
   assert.match(section, /Do NOT mention their tag\/prefix and do NOT explain what the tag means/);
   assert.match(section, /what is TAG\?/);
-  assert.match(section, /<TAG> is the tag for <top role> \(<display name>\)\./);
+  assert.match(section, /<TAG> stands for <top role>\./);
+  assert.match(section, /do NOT mention member names/);
   assert.match(section, /Do this only when the question explicitly asks what the tag is or means/);
   assert.match(section, /who has TAG\?/);
-  assert.match(section, /Members with TAG: <display name>, <display name>\./);
+  assert.match(section, /Members with TAG: <name>, <name>\./);
   assert.match(section, /do NOT explain the tag or answer with the what-is-tag sentence/);
   assert.doesNotMatch(section, /CFD is the tag for Co Founder/);
   assert.doesNotMatch(section, /SV is the tag for Supervisor/);
@@ -1079,11 +1081,11 @@ test('/ai and !ai pass known server people (Kyro) to Gemini', async () => {
   };
   const knownUserIds = ['1412818956158242906'];
 
-  const interaction = makeInteraction({ prompt: 'who is kyro', guild, member });
+  const interaction = makeInteraction({ prompt: 'tell me about kyro', guild, member });
   await handleAiCommand(interaction, gemini, { chatStore: createChatStore(), knownUserIds });
   assert.match(seen[0].systemInstruction, /"FND \| Kyro" \(tag: FND\) — top role: Founder/);
 
-  const message = makeMessage({ content: '!ai who is kyro', guild, member });
+  const message = makeMessage({ content: '!ai tell me about kyro', guild, member });
   await handleAiPrefixMessage(message, gemini, { chatStore: createChatStore(), knownUserIds });
   assert.match(seen[1].systemInstruction, /"FND \| Kyro" \(tag: FND\) — top role: Founder/);
 });
@@ -1155,7 +1157,7 @@ test('resolvePeopleForPrompt looks up any member by name or mention', async () =
   assert.equal((await resolvePeopleForPrompt(null, { text: 'who is zed' })).length, 0);
 });
 
-test('/ai and !ai look up whoever the member asks about, not only the configured people', async () => {
+test('/ai and !ai answer who-is questions directly with the top role (no model call)', async () => {
   const { guild, member, roles } = makeRoleGuild();
   const zed = {
     id: '777',
@@ -1171,25 +1173,24 @@ test('/ai and !ai look up whoever the member asks about, not only the configured
     search: async ({ query }) =>
       new Map(query.toLowerCase() === 'zed' ? [['777', zed]] : []),
   };
-  const seen = [];
+  let asked = 0;
   const gemini = {
-    ask: async (input) => {
-      seen.push(input);
-      return { text: 'Zed is a Moderator.' };
+    ask: async () => {
+      asked += 1;
+      return { text: 'should not be called' };
     },
   };
 
-  await handleAiCommand(makeInteraction({ prompt: 'who is zed?', guild, member }), gemini, {
-    chatStore: createChatStore(),
-  });
-  assert.match(seen[0].systemInstruction, /"Zed" — top role: Moderator/);
+  const interaction = makeInteraction({ prompt: 'who is zed?', guild, member });
+  await handleAiCommand(interaction, gemini, { chatStore: createChatStore() });
+  assert.equal(asked, 0);
+  assert.equal(interaction.calls.edits[0].content, 'Zed is the Moderator.');
 
-  await handleAiPrefixMessage(makeMessage({ content: '!ai who is zed?', guild, member }), gemini, {
-    chatStore: createChatStore(),
-  });
-  assert.match(seen[1].systemInstruction, /"Zed" — top role: Moderator/);
+  const message = makeMessage({ content: '!ai who is zed?', guild, member });
+  await handleAiPrefixMessage(message, gemini, { chatStore: createChatStore() });
+  assert.equal(asked, 0);
+  assert.equal(message.calls.replies[0].content, 'Zed is the Moderator.');
 });
-
 
 test('known members only expose their top meaningful role (junk roles like "." are skipped)', async () => {
   const { guild } = makeRoleGuild();
@@ -1297,4 +1298,77 @@ test('who-has questions resolve the tag members through resolvePeopleForPrompt',
   const section = buildKnownMembersSection(people);
   assert.match(section, /who has TAG\?/);
   assert.match(section, /"CFD \| Ted" \(tag: CFD\) — top role: Co Founder/);
+});
+
+
+test('buildDirectMemberReply answers who-is, who-am-i, who-has and what-is-tag without a model', () => {
+  const { guild, member } = makeRoleGuild();
+  member.displayName = 'FND | Rey';
+  const people = [
+    { id: '1', name: 'FND | Kyro', username: 'almathepro24', roles: ['Founder'] },
+    { id: '2', name: 'CFD | Ted', username: 'the.real_ted', roles: ['Co Founder'] },
+    { id: '3', name: 'SV | Typelondon', username: 'type.london_', roles: ['Supervisor'] },
+    { id: '4', name: 'FND | Hamza', username: 'hamza', roles: ['Founder'] },
+  ];
+
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'who is ted?' }), 'Ted is the Co Founder.');
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'who is kyro' }), 'Kyro is the Founder.');
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'who is CFD | Ted' }), 'Ted is the Co Founder.');
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'who is nobody?' }), '');
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'who is the owner?' }), '');
+
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'who am i?' }), "You're FND | Rey, the Moderator.");
+  assert.equal(buildDirectMemberReply({ guild, member: null, people, text: 'who am i?' }), '');
+
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'who has SV' }), 'Members with SV: Typelondon.');
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'who has the FND tag?' }), 'Members with FND: Kyro, Hamza.');
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'who is in CFD?' }), 'Members with CFD: Ted.');
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'who has nothing' }), '');
+
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'what is SV' }), 'SV stands for Supervisor.');
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'what does CFD mean?' }), 'CFD stands for Co Founder.');
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'what is FND?' }), 'FND stands for Founder.');
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'what is the rules channel?' }), '');
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'where are the rules?' }), '');
+
+  // Structured reply prompts: use the trailing Request text.
+  assert.equal(
+    buildDirectMemberReply({
+      guild,
+      member,
+      people,
+      text: 'A member is replying to this Discord message:\n"""quoted"""\n\nRequest: what is SV',
+    }),
+    'SV stands for Supervisor.',
+  );
+});
+
+test('/ai and !ai answer tag questions directly and never echo member names', async () => {
+  const { guild, member, roles } = makeRoleGuild();
+  const typelondon = {
+    id: '555',
+    displayName: 'SV | Typelondon',
+    user: { username: 'type.london_' },
+    roles: { cache: new Map([['rs', { id: 'rs', name: 'Supervisor', position: 88 }]]) },
+  };
+  guild.members = {
+    cache: new Map(),
+    fetch: async () => {
+      throw new Error('Unknown Member');
+    },
+    search: async ({ query }) =>
+      new Map(query.toLowerCase() === 'sv' ? [['555', typelondon]] : []),
+  };
+  let asked = 0;
+  const gemini = { ask: async () => { asked += 1; return { text: 'should not be called' }; } };
+
+  const interaction = makeInteraction({ prompt: 'what is SV', guild, member });
+  await handleAiCommand(interaction, gemini, { chatStore: createChatStore() });
+  assert.equal(asked, 0);
+  assert.equal(interaction.calls.edits[0].content, 'SV stands for Supervisor.');
+
+  const message = makeMessage({ content: '!ai who has SV', guild, member });
+  await handleAiPrefixMessage(message, gemini, { chatStore: createChatStore() });
+  assert.equal(asked, 0);
+  assert.equal(message.calls.replies[0].content, 'Members with SV: Typelondon.');
 });

@@ -519,6 +519,100 @@ async function resolvePeopleForPrompt(guild, { knownUserIds = [], text = '' } = 
   return [...people.values()];
 }
 
+function shortMemberName(name) {
+  const value = String(name ?? '').trim();
+  const bar = value.lastIndexOf('|');
+  const short = bar === -1 ? value : value.slice(bar + 1).trim();
+  return short || value;
+}
+
+function questionFromPrompt(text) {
+  let q = String(text ?? '').trim();
+  const requestIndex = q.lastIndexOf('Request: ');
+  if (requestIndex !== -1) q = q.slice(requestIndex + 'Request: '.length).trim();
+  return q;
+}
+
+function memberTopRoleOf(entry) {
+  const roles = Array.isArray(entry?.roles) ? entry.roles : [];
+  const first = roles[0];
+  if (!first) return '';
+  return typeof first === 'string' ? first : first.name || '';
+}
+
+function membersWithTag(people, tag) {
+  const needle = String(tag ?? '').trim().toLowerCase();
+  if (!needle) return [];
+  return (Array.isArray(people) ? people : []).filter(
+    (entry) => entry && knownMemberTag(entry.name).toLowerCase() === needle,
+  );
+}
+
+// Answers simple member/tag questions straight from Discord data so no model
+// (lite or pro) can loop on a canned tag answer.
+function buildDirectMemberReply({ guild = null, member = null, people = [], text = '' } = {}) {
+  const question = questionFromPrompt(text).replace(/[?!.]+$/g, '').trim();
+  if (!question) return '';
+
+  if (/^(?:who\s+am\s+i|who(?:'s|’s)\s+me|what(?:'s|’s|\s+is)\s+my\s+name)\b/i.test(question)) {
+    const displayName = memberDisplayName(member);
+    if (!displayName) return '';
+    const topRole = topMemberRole(guild, member)[0] || '';
+    return topRole ? `You're ${displayName}, the ${topRole}.` : `You're ${displayName}.`;
+  }
+
+  const whoHas = /^who\s+(?:has|have|is\s+in|are\s+in|is\s+on|are\s+on)\s+(?:the\s+)?([A-Za-z0-9_-]{2,20})(?:\s+(?:tag|tags|role|roles|team|group|prefix))?$/i.exec(question);
+  if (whoHas) {
+    const matches = membersWithTag(people, whoHas[1]);
+    if (!matches.length) return '';
+    const tag = knownMemberTag(matches[0].name) || whoHas[1];
+    const names = matches.map((entry) => shortMemberName(entry.name)).filter(Boolean);
+    return `Members with ${tag}: ${names.join(', ')}.`;
+  }
+
+  const whatDoes = /^what\s+(?:does|do)\s+([A-Za-z0-9_-]{2,20})\s+(?:mean|stands?\s+for|standfor)$/i.exec(question);
+  const whatIs = /^what(?:'s|’s|\s+is|\s+are)\s+(?:the\s+)?([A-Za-z0-9_-]{2,20})(?:\s+(?:tag|tags|role|roles|team|group|prefix))?$/i.exec(question);
+  const tagQuery = whatDoes || whatIs;
+  if (tagQuery) {
+    const matches = membersWithTag(people, tagQuery[1]);
+    if (!matches.length) return '';
+    const tag = knownMemberTag(matches[0].name) || tagQuery[1];
+    const roles = [];
+    for (const entry of matches) {
+      const role = memberTopRoleOf(entry);
+      if (role && !roles.includes(role)) roles.push(role);
+    }
+    if (roles.length === 1) return `${tag} stands for ${roles[0]}.`;
+    if (roles.length > 1) return `${tag} is used for ${roles.join(', ')}.`;
+    const names = matches.map((entry) => shortMemberName(entry.name)).filter(Boolean);
+    return `${tag} is the tag used by ${names.join(', ')}.`;
+  }
+
+  const whoIs = /^who(?:'s|’s|\s+is|\s+are)\s+(.+)$/i.exec(question);
+  if (whoIs) {
+    const rawName = whoIs[1]
+      .replace(/^the\s+/i, '')
+      .replace(/\s+(?:on\s+discord|in\s+this\s+server|here)$/i, '')
+      .trim()
+      .toLowerCase();
+    if (!rawName || GENERIC_PERSON_WORDS.has(rawName)) return '';
+    const matches = (Array.isArray(people) ? people : []).filter((entry) => {
+      if (!entry) return false;
+      const names = [entry.name, shortMemberName(entry.name), entry.username]
+        .filter(Boolean)
+        .map((name) => String(name).toLowerCase());
+      return names.includes(rawName);
+    });
+    if (matches.length !== 1) return '';
+    const person = matches[0];
+    const name = shortMemberName(person.name) || person.name;
+    const topRole = memberTopRoleOf(person);
+    return topRole ? `${name} is the ${topRole}.` : `${name} is a member.`;
+  }
+
+  return '';
+}
+
 // The model sometimes invents user mentions/IDs; keep replies as plain names.
 function sanitizeAiReply(text) {
   return String(text ?? '')
@@ -548,7 +642,7 @@ function buildKnownMembersSection(knownMembers) {
     if (topRole) bits.push(`— top role: ${topRole}`);
     return `- ${bits.join(' ')}`;
   });
-  return `\n\nServer members you can identify. Follow these rules exactly, and use ONLY the data in the list below (the examples use placeholders, not real answers):\n- "who is NAME?" / "who's NAME?": reply in ONE short sentence with that person's display name (or plain first name) and ONLY their top role from the list, in the form "<Name> is the <top role>." Answer about NAME — never reply "You are ...". Do NOT mention their tag/prefix and do NOT explain what the tag means.\n- "who am I?": reply "<Name>, the <top role>." using the member profile, never listing other roles.\n- Tag questions ONLY ("what is TAG?", "what does TAG mean/stand for?"): explain the tag using the matching member's top role and display name, in the form "<TAG> is the tag for <top role> (<display name>)." Do this only when the question explicitly asks what the tag is or means.\n- "who has TAG?" / "who is in TAG?": list the display names of the members in the list whose tag matches, in the form "Members with TAG: <display name>, <display name>." — do NOT explain the tag or answer with the what-is-tag sentence.\n- Never just repeat a display name back, never list more than the one top role, and never invent tags or roles that are not in the list.\n- Never write Discord mentions like <@...>, <@!...> or user IDs, and never invent them — plain names only.\n- If nobody in the list matches, say you're not sure.\n${lines.join('\n')}`;
+  return `\n\nServer members you can identify. Follow these rules exactly, and use ONLY the data in the list below (the examples use placeholders, not real answers):\n- "who is NAME?" / "who's NAME?": reply in ONE short sentence with that person's display name (or plain first name) and ONLY their top role from the list, in the form "<Name> is the <top role>." Answer about NAME — never reply "You are ...". Do NOT mention their tag/prefix and do NOT explain what the tag means.\n- "who am I?": reply "<Name>, the <top role>." using the member profile, never listing other roles.\n- Tag questions ONLY ("what is TAG?", "what does TAG mean/stand for?"): reply in the form "<TAG> stands for <top role>." — do NOT mention member names. Do this only when the question explicitly asks what the tag is or means.\n- "who has TAG?" / "who is in TAG?": list the members whose tag matches, in the form "Members with TAG: <name>, <name>." — do NOT explain the tag or answer with the what-is-tag sentence.\n- Never just repeat a display name back, never list more than the one top role, and never invent tags or roles that are not in the list.\n- Never write Discord mentions like <@...>, <@!...> or user IDs, and never invent them — plain names only.\n- If nobody in the list matches, say you're not sure.\n${lines.join('\n')}`;
 }
 
 function buildSystemInstruction(guild, { member = null, faq = '', channel = null, knownMembers = [] } = {}) {
@@ -767,6 +861,18 @@ async function handleAiCommand(
       knownUserIds,
       text: prompt,
     });
+    const member = interaction.member || null;
+    const directReply = buildDirectMemberReply({
+      guild: interaction.guild,
+      member,
+      people: knownMembers,
+      text: prompt,
+    });
+    if (directReply) {
+      await replyWithChunks(interaction, directReply);
+      chatStore.append(key, prompt, directReply);
+      return true;
+    }
     const systemInstruction = buildSystemInstruction(interaction.guild, {
       member: interaction.member || null,
       faq,
@@ -886,6 +992,17 @@ async function handleAiPrefixMessage(
       knownUserIds,
       text: effectivePrompt,
     });
+    const directReply = buildDirectMemberReply({
+      guild: message.guild,
+      member,
+      people: knownMembers,
+      text: effectivePrompt,
+    });
+    if (directReply) {
+      await sendReply(directReply);
+      chatStore.append(key, effectivePrompt, directReply);
+      return true;
+    }
     const systemInstruction = buildSystemInstruction(message.guild, {
       member,
       faq,
@@ -937,6 +1054,7 @@ module.exports = {
   buildMemberProfile,
   resolveKnownMembers,
   resolvePeopleForPrompt,
+  buildDirectMemberReply,
   extractMentionedUserIds,
   extractPersonQueries,
   extractTagQueries,
