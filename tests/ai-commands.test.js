@@ -1317,7 +1317,7 @@ test('buildDirectMemberReply answers who-is, who-am-i, who-has and what-is-tag w
   assert.equal(buildDirectMemberReply({ guild, member, people, text: 'who is nobody?' }), '');
   assert.equal(buildDirectMemberReply({ guild, member, people, text: 'who is the owner?' }), '');
 
-  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'who am i?' }), "You're FND | Rey, the Moderator.");
+  assert.equal(buildDirectMemberReply({ guild, member, people, text: 'who am i?' }), "You're Rey, the Moderator.");
   assert.equal(buildDirectMemberReply({ guild, member: null, people, text: 'who am i?' }), '');
 
   assert.equal(buildDirectMemberReply({ guild, member, people, text: 'who has SV' }), 'Members with SV: Typelondon.');

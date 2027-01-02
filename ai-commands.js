@@ -557,8 +557,9 @@ function buildDirectMemberReply({ guild = null, member = null, people = [], text
   if (/^(?:who\s+am\s+i|who(?:'s|’s)\s+me|what(?:'s|’s|\s+is)\s+my\s+name)\b/i.test(question)) {
     const displayName = memberDisplayName(member);
     if (!displayName) return '';
+    const name = shortMemberName(displayName);
     const topRole = topMemberRole(guild, member)[0] || '';
-    return topRole ? `You're ${displayName}, the ${topRole}.` : `You're ${displayName}.`;
+    return topRole ? `You're ${name}, the ${topRole}.` : `You're ${name}.`;
   }
 
   const whoHas = /^who\s+(?:has|have|is\s+in|are\s+in|is\s+on|are\s+on)\s+(?:the\s+)?([A-Za-z0-9_-]{2,20})(?:\s+(?:tag|tags|role|roles|team|group|prefix))?$/i.exec(question);
@@ -642,7 +643,7 @@ function buildKnownMembersSection(knownMembers) {
     if (topRole) bits.push(`— top role: ${topRole}`);
     return `- ${bits.join(' ')}`;
   });
-  return `\n\nServer members you can identify. Follow these rules exactly, and use ONLY the data in the list below (the examples use placeholders, not real answers):\n- "who is NAME?" / "who's NAME?": reply in ONE short sentence with that person's display name (or plain first name) and ONLY their top role from the list, in the form "<Name> is the <top role>." Answer about NAME — never reply "You are ...". Do NOT mention their tag/prefix and do NOT explain what the tag means.\n- "who am I?": reply "<Name>, the <top role>." using the member profile, never listing other roles.\n- Tag questions ONLY ("what is TAG?", "what does TAG mean/stand for?"): reply in the form "<TAG> stands for <top role>." — do NOT mention member names. Do this only when the question explicitly asks what the tag is or means.\n- "who has TAG?" / "who is in TAG?": list the members whose tag matches, in the form "Members with TAG: <name>, <name>." — do NOT explain the tag or answer with the what-is-tag sentence.\n- Never just repeat a display name back, never list more than the one top role, and never invent tags or roles that are not in the list.\n- Never write Discord mentions like <@...>, <@!...> or user IDs, and never invent them — plain names only.\n- If nobody in the list matches, say you're not sure.\n${lines.join('\n')}`;
+  return `\n\nServer members you can identify. Follow these rules exactly, and use ONLY the data in the list below (the examples use placeholders, not real answers):\n- "who is NAME?" / "who's NAME?": reply in ONE short sentence with that person's display name (or plain first name) and ONLY their top role from the list, in the form "<Name> is the <top role>." Answer about NAME — never reply "You are ...". Do NOT mention their tag/prefix and do NOT explain what the tag means.\n- "who am I?": reply "You're <plain name>, the <top role>." (drop any team tag/prefix like "FND |") using the member profile, never listing other roles.\n- Tag questions ONLY ("what is TAG?", "what does TAG mean/stand for?"): reply in the form "<TAG> stands for <top role>." — do NOT mention member names. Do this only when the question explicitly asks what the tag is or means.\n- "who has TAG?" / "who is in TAG?": list the members whose tag matches, in the form "Members with TAG: <name>, <name>." — do NOT explain the tag or answer with the what-is-tag sentence.\n- Never just repeat a display name back, never list more than the one top role, and never invent tags or roles that are not in the list.\n- Never write Discord mentions like <@...>, <@!...> or user IDs, and never invent them — plain names only.\n- If nobody in the list matches, say you're not sure.\n${lines.join('\n')}`;
 }
 
 function buildSystemInstruction(guild, { member = null, faq = '', channel = null, knownMembers = [] } = {}) {
