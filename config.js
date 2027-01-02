@@ -3,7 +3,7 @@
 require('dotenv').config();
 
 const path = require('path');
-const { DEFAULT_MODEL } = require('./gemini');
+const { DEFAULT_MODEL, normalizeModelName } = require('./gemini');
 
 function envText(name, fallback = '') {
   const value = String(process.env[name] ?? '').trim();
@@ -87,7 +87,7 @@ const config = {
   // GEMINI_API_KEY (or GOOGLE_API_KEY) is set.
   gemini: {
     apiKey: envText('GEMINI_API_KEY') || envText('GOOGLE_API_KEY'),
-    model: envText('GEMINI_MODEL', DEFAULT_MODEL),
+    model: normalizeModelName(envText('GEMINI_MODEL', DEFAULT_MODEL)),
   },
 
   web,

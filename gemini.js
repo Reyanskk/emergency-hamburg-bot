@@ -1,9 +1,20 @@
 'use strict';
 
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+// Old default model IDs (kept working if an older GEMINI_MODEL value is still set).
+const LEGACY_MODEL_ALIASES = {
+  'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+  'gemini-2.5-pro': 'gemini-3.8-flash',
+};
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const DEFAULT_TIMEOUT_MS = 60000;
 const MAX_PROMPT_LENGTH = 4000;
+
+function normalizeModelName(model) {
+  const trimmed = String(model ?? '').trim();
+  if (!trimmed) return DEFAULT_MODEL;
+  return LEGACY_MODEL_ALIASES[trimmed] || trimmed;
+}
 
 class GeminiError extends Error {
   constructor(message, { status = 0, code = 'gemini_error' } = {}) {
@@ -72,7 +83,7 @@ function parseGenerateResponse(data) {
   };
 }
 
-function friendlyErrorMessage(status, body) {
+function friendlyErrorMessage(status, body, model = DEFAULT_MODEL) {
   const detail = String(body?.error?.message || '').trim();
   if (status === 400) {
     if (/api key/i.test(detail)) {
@@ -84,7 +95,7 @@ function friendlyErrorMessage(status, body) {
     return 'Gemini API key was rejected. Check GEMINI_API_KEY.';
   }
   if (status === 404) {
-    return 'Gemini model was not found. Check GEMINI_MODEL.';
+    return `Gemini model "${model}" was not found. Check GEMINI_MODEL (or unset it to use ${DEFAULT_MODEL}).`;
   }
   if (status === 429) {
     return 'Gemini rate limit or quota exceeded. Try again later.';
@@ -103,6 +114,7 @@ function createGeminiClient({
   timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
   const key = String(apiKey ?? '').trim();
+  const resolvedModel = normalizeModelName(model);
 
   async function generate(payload) {
     if (!key) {
@@ -116,7 +128,7 @@ function createGeminiClient({
     let response;
     try {
       response = await fetchImpl(
-        `${baseUrl}/models/${encodeURIComponent(model)}:generateContent`,
+        `${baseUrl}/models/${encodeURIComponent(resolvedModel)}:generateContent`,
         {
           method: 'POST',
           headers: {
@@ -146,7 +158,7 @@ function createGeminiClient({
     }
 
     if (!response.ok) {
-      throw new GeminiError(friendlyErrorMessage(response.status, data), {
+      throw new GeminiError(friendlyErrorMessage(response.status, data, resolvedModel), {
         status: response.status,
         code: response.status === 429 ? 'rate_limited' : 'api_error',
       });
@@ -173,6 +185,8 @@ function createGeminiClient({
 
 module.exports = {
   DEFAULT_MODEL,
+  LEGACY_MODEL_ALIASES,
+  normalizeModelName,
   API_BASE,
   MAX_PROMPT_LENGTH,
   GeminiError,

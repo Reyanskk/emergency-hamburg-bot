@@ -56,6 +56,8 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
 
    Old rank/staff variables (`OWNERSHIP_ROLE_NAME`, `PROMOTIONS_CHANNEL_ID`, `STAFF_APPLICATION_*`, `SSU_*`, `RANK_PREFIX_ENABLED`, `BOT_FETCH_ONLY`, etc.) are no longer used and can be removed.
 
+   **Optional AI FAQ:** open the **File Manager** and create `data/server-faq.md` (copy the contents of `server-faq.example.md` from the repo and edit it). Add your real rules summary, application steps, appeal process, SSU info, staff LOA rules, etc., then **Restart**. The console shows `Server FAQ loaded for AI answers (data/server-faq.md).` when it is picked up. Leave it out and the AI still knows channel names/topics; use `<#channel-id>` mentions in the file (type `\#channel-name` in Discord to copy one).
+
 5. Set the **Startup command**:
 
    ```bash
@@ -74,7 +76,7 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
 
 ## 4. Verify
 
-1. The console should show `Logged in as <bot name>`, `Bot presence: …`, `AI command /ai enabled (model: …)` (when `GEMINI_API_KEY` is set), `Registered 1 slash command(s) in guild …` and (if configured) `Web panel listening on http://localhost:<WEB_PORT>`.
+1. The console should show `Logged in as <bot name>`, `Bot presence: …`, `AI command /ai enabled (model: …)` (when `GEMINI_API_KEY` is set), `Server FAQ loaded for AI answers` (when `data/server-faq.md` exists), `Registered 1 slash command(s) in guild …` and (if configured) `Web panel listening on http://localhost:<WEB_PORT>`.
 2. In Discord, run `/ai prompt:where is the rules channel?` and type `.ai where is the rules channel?` in a channel the bot can read. Both should be visible to everyone, point to the right channel with a clickable `<#…>` mention, and remember follow-up questions (per user and channel, for 2 hours). Reply to any message with just `.ai` and the bot should answer that message; reply `.ai` to the bot’s answer to continue the chat.
 3. In Discord, saying **kyro** (or pinging `1412818956158242906`) makes the bot react with the **Kyro** emoji; **rey** / **ted** behave the same. Keywords are whole-word and case-insensitive; bot messages and DMs are ignored.
 4. Web panel: open the subdomain/address, log in with `WEB_PASSWORD`, choose a channel, send a message/embed, and confirm it appears in Discord.
@@ -88,6 +90,8 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
 - **Auto reactions do nothing** — make sure `AUTO_REACT_ENABLED` is not `false`, the bot can **View Channel**, **Read Message History** and **Add Reactions** in that channel, and **Message Content Intent** is enabled.
 - **`/ai` does not appear** — add `GEMINI_API_KEY` under Startup variables, **Restart**, and check the console for `AI command /ai enabled`. Also make sure the bot was invited with the `applications.commands` scope (re-invite with the URL in section 1 if needed).
 - **Replying `.ai` to a message says it could not read the message** — the bot needs **Read Message History** in that channel to fetch the replied-to message.
+- **AI mentions a channel a member cannot see** — the keyword list is filtered per member using their Discord permissions; if a channel should be visible, check its View Channel permissions (or the member's roles) in Discord.
+- **AI does not know a rule / application step / appeal process** — add it to `data/server-faq.md` (see `server-faq.example.md`), then **Restart** and check the console for `Server FAQ loaded for AI answers`.
 - **`.ai` does nothing** — check `GEMINI_API_KEY`, **Message Content Intent**, and that the bot can **View Channel** + **Read Message History** in that channel. `.ai` must be at the start of the message (for example `.ai where do I apply?`).
 - **AI errors like `Gemini API key was rejected` / `quota exceeded`** — check the key at <https://aistudio.google.com/apikey>, your Gemini quota/plan, or set a different `GEMINI_MODEL`.
 - **Web panel: log says `Web panel: WEB_PASSWORD is missing`** — add `WEB_PASSWORD` under Startup variables and **Restart** from the console. Without it the panel stays off on purpose.

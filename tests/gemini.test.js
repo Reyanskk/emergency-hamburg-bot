@@ -9,6 +9,7 @@ const {
   buildTextPayload,
   parseGenerateResponse,
   friendlyErrorMessage,
+  normalizeModelName,
   createGeminiClient,
 } = require('../gemini');
 
@@ -79,7 +80,7 @@ test('parseGenerateResponse collects text and ignores thoughts', () => {
 test('friendlyErrorMessage maps common Gemini failures', () => {
   assert.match(friendlyErrorMessage(400, { error: { message: 'API key not valid' } }), /API key/);
   assert.match(friendlyErrorMessage(403, {}), /GEMINI_API_KEY/);
-  assert.match(friendlyErrorMessage(404, {}), /model/i);
+  assert.match(friendlyErrorMessage(404, {}, 'bad-model'), /"bad-model".*not found/i);
   assert.match(friendlyErrorMessage(429, {}), /rate limit|quota/i);
   assert.match(friendlyErrorMessage(503, {}), /temporarily unavailable/i);
 });
@@ -137,6 +138,29 @@ test('createGeminiClient uses a custom model name', async () => {
   });
   await client.ask({ prompt: 'hi' });
   assert.match(seenUrl, /models\/custom-model:generateContent$/);
+});
+
+test('normalizeModelName maps old 2.5 defaults to current models', () => {
+  assert.equal(normalizeModelName(''), 'gemini-3.5-flash-lite');
+  assert.equal(normalizeModelName('  gemini-2.5-flash  '), 'gemini-3.5-flash-lite');
+  assert.equal(normalizeModelName('gemini-2.5-pro'), 'gemini-3.8-flash');
+  assert.equal(normalizeModelName('gemini-3.8-flash'), 'gemini-3.8-flash');
+});
+
+test('createGeminiClient maps a legacy GEMINI_MODEL to the current model', async () => {
+  let seenUrl = '';
+  const client = createGeminiClient({
+    apiKey: 'k',
+    model: 'gemini-2.5-flash',
+    fetchImpl: async (url) => {
+      seenUrl = url;
+      return fakeJsonResponse(200, {
+        candidates: [{ content: { parts: [{ text: 'ok' }] } }],
+      });
+    },
+  });
+  await client.ask({ prompt: 'hi' });
+  assert.match(seenUrl, /models\/gemini-3\.5-flash-lite:generateContent$/);
 });
 
 test('createGeminiClient surfaces missing key, API errors, blocked and empty responses', async () => {

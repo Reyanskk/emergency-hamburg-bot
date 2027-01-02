@@ -1,6 +1,6 @@
 'use strict';
 
-const { SlashCommandBuilder, ChannelType } = require('discord.js');
+const { SlashCommandBuilder, ChannelType, PermissionFlagsBits } = require('discord.js');
 
 const REPLY_CHUNK_SIZE = 1900;
 const MAX_REPLY_CHUNKS = 5;
@@ -64,14 +64,38 @@ function channelTypeLabel(type) {
   return 'other';
 }
 
+function memberCanViewChannel(channel, member) {
+  if (!member) return true;
+  if (typeof channel?.permissionsFor !== 'function') return true;
+  try {
+    const permissions = channel.permissionsFor(member);
+    if (!permissions) return true;
+    if (typeof permissions.has === 'function') {
+      return permissions.has(PermissionFlagsBits.ViewChannel);
+    }
+    const bitfield = permissions.bitfield ?? permissions;
+    if (typeof bitfield === 'bigint') {
+      return (bitfield & PermissionFlagsBits.ViewChannel) === PermissionFlagsBits.ViewChannel;
+    }
+  } catch {
+    return true;
+  }
+  return true;
+}
+
 // Builds a compact text map of the server's categories and channels so the AI
-// can point members at the right channel with a real <#id> mention.
-function buildChannelContext(guild, { maxChannels = MAX_CHANNELS_IN_CONTEXT } = {}) {
+// can point members at the right channel with a real <#id> mention. When a
+// member is given, channels they cannot view are left out.
+function buildChannelContext(guild, { maxChannels = MAX_CHANNELS_IN_CONTEXT, member = null } = {}) {
   const cache = guild?.channels?.cache;
   if (!cache || typeof cache.values !== 'function') return '';
 
   const all = [...cache.values()].filter(
-    (channel) => channel && typeof channel.name === 'string' && channel.id,
+    (channel) =>
+      channel &&
+      typeof channel.name === 'string' &&
+      channel.id &&
+      memberCanViewChannel(channel, member),
   );
   const byPosition = (a, b) => (a.rawPosition ?? 0) - (b.rawPosition ?? 0);
   const categories = all
@@ -98,30 +122,38 @@ function buildChannelContext(guild, { maxChannels = MAX_CHANNELS_IN_CONTEXT } = 
   }
 
   for (const category of categories) {
-    lines.push(`Category: ${cleanLine(category.name, 80)}`);
     const children = normal.filter((channel) => channel.parentId === category.id);
+    const childLines = [];
     for (const child of children) {
       const line = describeChannel(child);
-      if (line) lines.push(line);
+      if (line) childLines.push(line);
+    }
+    if (childLines.length) {
+      lines.push(`Category: ${cleanLine(category.name, 80)}`, ...childLines);
     }
   }
 
   const loose = normal.filter((channel) => !channel.parentId || !categoryIds.has(channel.parentId));
-  if (loose.length) {
-    lines.push('Uncategorized:');
-    for (const channel of loose) {
-      const line = describeChannel(channel);
-      if (line) lines.push(line);
-    }
+  const looseLines = [];
+  for (const channel of loose) {
+    const line = describeChannel(channel);
+    if (line) looseLines.push(line);
+  }
+  if (looseLines.length) {
+    lines.push('Uncategorized:', ...looseLines);
   }
 
   if (omitted) lines.push(`(${omitted} more channel(s) omitted.)`);
   return lines.join('\n');
 }
 
-function buildSystemInstruction(guild) {
+function buildSystemInstruction(guild, { member = null, faq = '' } = {}) {
   const guildName = cleanLine(guild?.name, 80) || 'this server';
-  const channelContext = buildChannelContext(guild);
+  const channelContext = buildChannelContext(guild, { member });
+  const faqText = String(faq ?? '').trim();
+  const faqSection = faqText
+    ? `\n\nServer FAQ / facts (prefer these when they answer the question):\n${truncate(faqText, 6000)}`
+    : '';
   const intro = `You are Reaction Roles, a helpful assistant for members of the Discord server "${guildName}".`;
   const channelGuidance = channelContext
     ? `Help members with questions about the server, especially finding the right channel (rules, announcements, support, reports, applications, general chat, etc.).
@@ -132,7 +164,7 @@ ${channelContext}`
     : 'The server channel list is not available right now. If asked about specific channels, tell the member to check the channel list in Discord.';
 
   return `${intro}
-${channelGuidance}
+${channelGuidance}${faqSection}
 
 Keep answers concise, friendly and useful. Format for Discord: short paragraphs or bullet points, no markdown tables. Never use @everyone or @here mentions.`;
 }
@@ -282,7 +314,7 @@ function buildReplyPrompt({ quotedText, extraPrompt = '', isOwnBot = false }) {
     : `Respond to this Discord message:\n"""\n${quote}\n"""`;
 }
 
-async function handleAiCommand(interaction, gemini, { chatStore = defaultChatStore } = {}) {
+async function handleAiCommand(interaction, gemini, { chatStore = defaultChatStore, faq = '' } = {}) {
   if (!interaction?.isChatInputCommand?.() || interaction.commandName !== 'ai') return false;
 
   try {
@@ -304,7 +336,10 @@ async function handleAiCommand(interaction, gemini, { chatStore = defaultChatSto
     const prompt = interaction.options.getString('prompt', true);
     const key = chatKey(interaction);
     const history = chatStore.history(key);
-    const systemInstruction = buildSystemInstruction(interaction.guild);
+    const systemInstruction = buildSystemInstruction(interaction.guild, {
+      member: interaction.member || null,
+      faq,
+    });
     const result = await gemini.ask({ prompt, history, systemInstruction });
     const replyText = result.text || '';
     await replyWithChunks(interaction, replyText || 'Gemini returned an empty response.');
@@ -332,7 +367,7 @@ async function handleAiCommand(interaction, gemini, { chatStore = defaultChatSto
 // Handles ".ai <prompt>" messages, including replying to a message with just
 // ".ai" (uses the replied-to message as context). Shares conversation history
 // with /ai for the same user and channel.
-async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatStore } = {}) {
+async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatStore, faq = '' } = {}) {
   if (!message || message.author?.bot || message.webhookId) return false;
   const prompt = parseAiPrefix(message.content);
   if (prompt === null) return false;
@@ -394,7 +429,10 @@ async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatS
       user: message.author,
     });
     const history = chatStore.history(key);
-    const systemInstruction = buildSystemInstruction(message.guild);
+    const systemInstruction = buildSystemInstruction(message.guild, {
+      member: message.member || null,
+      faq,
+    });
     const result = await gemini.ask({ prompt: effectivePrompt, history, systemInstruction });
     const replyText = result.text || '';
     if (!replyText) {
@@ -433,6 +471,7 @@ module.exports = {
   extractMessageText,
   buildReplyPrompt,
   buildChannelContext,
+  memberCanViewChannel,
   buildSystemInstruction,
   createChatStore,
   handleAiCommand,

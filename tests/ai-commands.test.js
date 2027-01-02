@@ -8,6 +8,7 @@ const {
   buildAiCommands,
   buildChannelContext,
   buildSystemInstruction,
+  memberCanViewChannel,
   createChatStore,
   chunkText,
   handleAiCommand,
@@ -66,6 +67,7 @@ function makeInteraction({
   guildId = '1',
   channelId = '99',
   userId = '42',
+  member = null,
 } = {}) {
   const calls = { defer: [], edits: [], followUps: [] };
   return {
@@ -73,6 +75,7 @@ function makeInteraction({
     guildId,
     channelId,
     guild,
+    member,
     user: { id: userId },
     isChatInputCommand: () => true,
     options: {
@@ -288,6 +291,7 @@ function makeMessage({
   client = null,
   embeds = [],
   attachments = [],
+  member = null,
 } = {}) {
   const calls = { replies: [], sends: [], typing: 0 };
   return {
@@ -295,6 +299,7 @@ function makeMessage({
     guild,
     guildId,
     channelId,
+    member,
     webhookId: null,
     reference,
     embeds,
@@ -619,4 +624,106 @@ test('reply edge cases: empty quoted message, fetch failure, and plain .ai', asy
   await handleAiPrefixMessage(plain, gemini, { chatStore: createChatStore() });
   assert.match(plain.calls.replies[0].content, /Usage: `\.ai <prompt>` — or reply to a message with `\.ai`/);
   assert.equal(asked, 1);
+});
+
+
+function withPermissions(guild, isAllowed) {
+  for (const channel of guild.channels.cache.values()) {
+    channel.permissionsFor = (member) => ({
+      has: (flag) => isAllowed(channel, member, flag),
+    });
+  }
+  return guild;
+}
+
+test('memberCanViewChannel and buildChannelContext hide channels the member cannot view', () => {
+  const { PermissionFlagsBits } = require('discord.js');
+  const member = { id: '42' };
+  const guild = withPermissions(makeGuild(), (channel, who, flag) => {
+    assert.equal(flag, PermissionFlagsBits.ViewChannel);
+    assert.equal(who, member);
+    return channel.id !== '102' && channel.id !== '10';
+  });
+
+  // Raw permission check, including bitfield-shaped permission objects.
+  const allowed = { permissionsFor: () => ({ bitfield: PermissionFlagsBits.ViewChannel }) };
+  const denied = { permissionsFor: () => ({ bitfield: 0n }) };
+  const missing = { permissionsFor: () => null };
+  assert.equal(memberCanViewChannel(allowed, member), true);
+  assert.equal(memberCanViewChannel(denied, member), false);
+  assert.equal(memberCanViewChannel(missing, member), true);
+  assert.equal(memberCanViewChannel({}, member), true);
+  assert.equal(
+    memberCanViewChannel(
+      {
+        permissionsFor: () => {
+          throw new Error('boom');
+        },
+      },
+      member,
+    ),
+    true,
+  );
+
+  // No member passed: every channel is listed.
+  assert.match(buildChannelContext(guild), /<#102>/);
+
+  const context = buildChannelContext(guild, { member });
+  assert.doesNotMatch(context, /<#102>/);
+  // The private category has no visible children left, so its name is hidden too.
+  assert.doesNotMatch(context, /📢 information/);
+  // Its visible sibling is shown uncategorized instead of leaking the hidden category.
+  assert.match(context, /Uncategorized:[\s\S]*- <#101> \(text\)/);
+  assert.match(context, /<#201>/);
+  assert.match(context, /<#202>/);
+
+  // A category whose channels are all hidden is omitted entirely.
+  const hidden = withPermissions(makeGuild(), () => false);
+  assert.equal(buildChannelContext(hidden, { member }), '');
+});
+
+test('buildSystemInstruction adds the server FAQ when present', () => {
+  const withFaq = buildSystemInstruction(makeGuild(), {
+    faq: '  Rule 4: No VDM.\nApply for staff in #application.  ',
+  });
+  assert.match(withFaq, /Server FAQ \/ facts/);
+  assert.match(withFaq, /Rule 4: No VDM\.\nApply for staff in #application\./);
+  assert.match(withFaq, /Keep answers concise/);
+
+  const withoutFaq = buildSystemInstruction(makeGuild(), { faq: '   ' });
+  assert.doesNotMatch(withoutFaq, /Server FAQ/);
+
+  const longFaq = buildSystemInstruction(makeGuild(), { faq: 'x'.repeat(7000) });
+  const faqLine = longFaq.split('\n').find((line) => line.startsWith('xxx'));
+  assert.equal(faqLine.length, 6000);
+});
+
+test('/ai and .ai pass the member and FAQ to Gemini and only list viewable channels', async () => {
+  const { PermissionFlagsBits } = require('discord.js');
+  const member = { id: '42' };
+  const guild = withPermissions(makeGuild(), (channel, who, flag) => {
+    assert.equal(who, member);
+    assert.equal(flag, PermissionFlagsBits.ViewChannel);
+    return channel.id !== '102';
+  });
+  const seen = [];
+  const gemini = {
+    ask: async (input) => {
+      seen.push(input);
+      return { text: 'ok' };
+    },
+  };
+  const faq = 'Server Start-Up happens on weekends.';
+
+  const interaction = makeInteraction({ prompt: 'when is SSU?', guild, member });
+  await handleAiCommand(interaction, gemini, { chatStore: createChatStore(), faq });
+  assert.match(seen[0].systemInstruction, /Server Start-Up happens on weekends\./);
+  assert.doesNotMatch(seen[0].systemInstruction, /<#102>/);
+  assert.match(seen[0].systemInstruction, /<#101>/);
+
+  const message = makeMessage({ content: '.ai and where is support?', guild, member });
+  await handleAiPrefixMessage(message, gemini, { chatStore: createChatStore(), faq });
+  assert.match(seen[1].systemInstruction, /Server Start-Up happens on weekends\./);
+  assert.doesNotMatch(seen[1].systemInstruction, /<#102>/);
+  assert.match(seen[1].systemInstruction, /<#202>/);
 });

@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const { Client, GatewayIntentBits, Events, REST, Routes } = require('discord.js');
 
@@ -14,7 +15,21 @@ let client = null;
 let webServer = null;
 let autoReacter = null;
 let gemini = null;
+let serverFaq = '';
 let rest = null;
+
+// Optional FAQ / server facts shown to Gemini. Create data/server-faq.md with
+// your rules summary, application steps, appeal process, etc.
+function loadServerFaq() {
+  try {
+    return fs.readFileSync(path.join(config.dataDir, 'server-faq.md'), 'utf8').trim();
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      console.warn('Could not read server-faq.md:', error.message || error);
+    }
+    return '';
+  }
+}
 
 async function startWebPanel(readyClient) {
   if (!config.web.enabled) return;
@@ -82,6 +97,9 @@ async function start() {
     dataFile: path.join(config.dataDir, 'autoreactions.json'),
   });
 
+  serverFaq = loadServerFaq();
+  if (serverFaq) console.log('Server FAQ loaded for AI answers (data/server-faq.md).');
+
   if (config.gemini.apiKey) {
     gemini = createGeminiClient({
       apiKey: config.gemini.apiKey,
@@ -115,7 +133,7 @@ async function start() {
   // /ai ask and /ai imagine slash commands.
   client.on(Events.InteractionCreate, (interaction) => {
     if (!interaction.isChatInputCommand() || interaction.commandName !== 'ai') return;
-    handleAiCommand(interaction, gemini).catch((error) =>
+    handleAiCommand(interaction, gemini, { faq: serverFaq }).catch((error) =>
       console.warn('AI command handler failed:', error.message || error),
     );
   });
@@ -129,7 +147,7 @@ async function start() {
         .handleMessage(message)
         .catch((error) => console.warn('Auto-reaction handler failed:', error.message || error));
     }
-    handleAiPrefixMessage(message, gemini).catch((error) =>
+    handleAiPrefixMessage(message, gemini, { faq: serverFaq }).catch((error) =>
       console.warn('AI prefix handler failed:', error.message || error),
     );
   });
