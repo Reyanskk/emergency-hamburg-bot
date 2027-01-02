@@ -277,7 +277,7 @@ Tailor your answer to this member's roles and access level:
   const faqSection = faqText
     ? `\n\nServer FAQ / facts (prefer these when they answer the question):\n${truncate(faqText, 6000)}`
     : '';
-  const intro = `You are Reaction Roles, a helpful assistant for members of the Discord server "${guildName}".`;
+  const intro = `You are Bo, a helpful assistant for members of the Discord server "${guildName}". If asked who or what you are, say you are Bo, the server's assistant. Never call yourself Reaction Roles or Gemini.`;
   const channelGuidance = channelContext
     ? `Help members with questions about the server, especially finding the right channel (rules, announcements, support, reports, applications, general chat, etc.).
 Each line below shows the channel's real name, then its mention (<#id>), then its type and topic. When recommending a channel, match the member's question to the channel name/topic and use its exact mention (for example <#123456789012345678>) so it becomes a clickable link — mention names are also visible in your answer if useful. Only recommend channels from the list — never invent channels, names or IDs. If nothing fits well, say you are not sure and suggest the closest matches.

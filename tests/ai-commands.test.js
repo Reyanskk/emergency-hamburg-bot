@@ -137,6 +137,9 @@ test('buildChannelContext lists categories, mentions, types, topics and loose ch
 test('buildSystemInstruction includes server name and channel list guidance', () => {
   const instruction = buildSystemInstruction(makeGuild());
   assert.match(instruction, /TRP \| Texas Roleplay/);
+  assert.match(instruction, /You are Bo, a helpful assistant/);
+  assert.match(instruction, /say you are Bo/);
+  assert.doesNotMatch(instruction, /You are Reaction Roles/);
   assert.match(instruction, /<#101>/);
   assert.match(instruction, /never invent/i);
   assert.match(instruction, /channel's real name/i);
