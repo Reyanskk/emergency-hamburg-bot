@@ -1033,9 +1033,16 @@ test('resolveKnownMembers builds a known-people section for Kyro, Rey and Ted', 
 
   const section = buildKnownMembersSection(known);
   assert.match(section, /Server members you can identify/);
-  assert.match(section, /what is CFD\\?/);
-  assert.match(section, /this works for every tag/);
-  assert.match(section, /never "You are X"/);
+  assert.match(section, /who is NAME\?/);
+  assert.match(section, /<Name> is the <top role>\./);
+  assert.match(section, /never reply "You are \.\.\."/);
+  assert.match(section, /Do NOT mention their tag\/prefix and do NOT explain what the tag means/);
+  assert.match(section, /what is TAG\?/);
+  assert.match(section, /<TAG> is the tag for <top role> \(<display name>\)\./);
+  assert.match(section, /Do this only when the question explicitly asks what the tag is or means/);
+  assert.doesNotMatch(section, /CFD is the tag for Co Founder/);
+  assert.doesNotMatch(section, /SV is the tag for Supervisor/);
+  assert.doesNotMatch(section, /Kyro is the Founder/);
   assert.match(section, /"FND \| Kyro" \(tag: FND\) — top role: Founder/);
   assert.doesNotMatch(section, /Foundership Team|Development Team/);
   assert.match(section, /"FND \| Rey" \(tag: FND\)/);
@@ -1044,10 +1051,9 @@ test('resolveKnownMembers builds a known-people section for Kyro, Rey and Ted', 
   assert.deepEqual(await resolveKnownMembers(guild, []), []);
 
   const instruction = buildSystemInstruction(guild, { member, knownMembers: known });
-  assert.match(instruction, /use when asked who someone is, e\.g\. "who is Kyro\?"/);
-  assert.match(instruction, /reply in ONE short sentence with their name and ONLY their top role/);
-  assert.match(instruction, /never list more than that one top role/);
-  assert.match(instruction, /Say you're not sure if someone is not listed/);
+  assert.match(instruction, /reply in ONE short sentence with that person's display name/);
+  assert.match(instruction, /never list more than the one top role/);
+  assert.match(instruction, /If nobody in the list matches, say you're not sure/);
   assert.match(instruction, /"FND \| Kyro" \(tag: FND\)/);
 });
 
