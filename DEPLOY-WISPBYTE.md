@@ -2,7 +2,7 @@
 
 > Free Wispbyte servers can only be started/restarted from the Wispbyte console UI. Open **Console** at `https://wispbyte.com/client/servers/f2f89fd5/console` and click **Restart** there after changing files, startup variables or the startup command.
 
-This bot runs **auto-reaction pings**, the **Gemini `/ai` + `!ai` assistant**, the **staff `/infract` command**, and the **web panel**. Old slash commands are cleared on startup and replaced with `/ai` and `/infract`.
+This bot runs **auto-reaction pings**, the **Gemini `/ai` + `!ai` assistant**, and the **web panel**. Old slash commands are cleared on startup and replaced with `/ai`.
 
 ## 1. Discord setup (once)
 
@@ -15,10 +15,10 @@ Follow **README.md → Discord Developer Portal setup**. Summary:
 5. Invite the bot using this URL with your Application ID filled in:
 
    ```
-   https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&permissions=268520512&integration_type=0&scope=bot%20applications.commands
+   https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&permissions=85056&integration_type=0&scope=bot%20applications.commands
    ```
 
-   `268520512` grants: View Channels, Send Messages, Embed Links, Read Message History, Add Reactions, and Manage Roles (needed for `/infract`). The `applications.commands` scope is needed for `/ai` and `/infract`. If you keep the old invite, make sure the bot's role has **Manage Roles** and sits above the `Warning 1 … Strike 3` roles.
+   `85056` grants: View Channels, Send Messages, Embed Links, Read Message History, Add Reactions. The `applications.commands` scope is needed for `/ai`.
 
 No role hierarchy is needed for auto reactions, the AI command, or the web panel. Make sure the bot can view and react in the channels where pings happen, can read messages in channels where `!ai` is used, and can send messages/embeds in the channels you use from the web panel.
 
@@ -44,8 +44,6 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
    | `DATA_DIR` | optional — folder for `autoreactions.json`; defaults to `./data` |
    | `GEMINI_API_KEY` | optional — Gemini API key from <https://aistudio.google.com/apikey> (**secret**). Enables `/ai` and `!ai`; without it `/ai` is not registered |
    | `GEMINI_MODEL` | optional — default Gemini model for `/ai` and `!ai`; default `gemini-3.5-flash-lite`. You can change the model live from the web panel (**AI model** section) — the saved choice in `data/settings.json` overrides this until changed again |
-   | `INFRACTION_ROLE_IDS` | optional — six comma-separated role IDs (Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3). Roles are auto-detected by name if empty |
-   | `INFRACT_MANAGER_ROLES` | optional — extra comma-separated role names allowed to run `/infract` |
    | `AUTO_REACT_ENABLED` | optional — set `false` to turn off automatic reactions (default `true`) |
    | `BOT_STATUS` | optional — bot status: `online` (default), `idle`, `dnd`, `invisible` |
    | `BOT_ACTIVITY_TYPE` | optional — presence line type: `Watching` (default), `Playing`, `Listening`, `Competing`, `Streaming`, `Custom` |
@@ -84,7 +82,7 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
 4. Web panel: open the subdomain/address, log in with `WEB_PASSWORD`, choose a channel, send a message/embed, and confirm it appears in Discord.
 5. Web panel auto reactions: open **Auto reactions**, add a rule with a user ID (or trigger word) and a bot app emoji, use **Check a message**, send that message in Discord or from the panel, and confirm the reaction + **Recent auto-reactions** entry. Remove the rule and confirm it stops reacting.
 6. Web panel AI model: open **AI model**, pick a model from the list (or type a model ID) and click **Save model**. The current model line updates immediately, `/ai` + `!ai` use it without a restart, and the choice is stored in `data/settings.json` so it stays after the next restart.
-7. Slash commands from older versions should be gone from Discord after the restart; only `/ai` and `/infract` remain. Run `/infract user:@someone` on a test member: the bot should give the next red infraction role (`Warning 1` first) in a private reply, and the console should show `Infraction roles: Warning 1 (=Warning 1), …` at startup. Optional: set `INFRACTION_ROLE_IDS` if your infraction roles have custom names, and `INFRACT_MANAGER_ROLES` for extra roles allowed to infract.
+7. Slash commands from older versions should be gone from Discord after the restart; only `/ai` remains.
 
 ## Troubleshooting
 

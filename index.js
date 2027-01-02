@@ -16,11 +16,6 @@ const {
   isValidModelName,
 } = require('./gemini');
 const { buildAiCommands, handleAiCommand, handleAiPrefixMessage } = require('./ai-commands');
-const {
-  buildInfractionCommands,
-  handleInfractCommand,
-  resolveInfractionRoles,
-} = require('./infractions');
 
 let client = null;
 let webServer = null;
@@ -100,15 +95,11 @@ async function startWebPanel(readyClient) {
   }
 }
 
-// Registers /ai (only when a Gemini key is configured) and /infract in every
-// server the bot is in (instant). Old leftover slash commands are replaced.
-function buildSlashCommands() {
-  return [...(gemini ? buildAiCommands() : []), ...buildInfractionCommands()];
-}
-
+// Registers /ai commands in every server the bot is in (instant). When no
+// Gemini key is configured this clears leftover slash commands instead.
 async function registerSlashCommands(readyClient) {
   const appId = readyClient.user.id;
-  const body = buildSlashCommands();
+  const body = gemini ? buildAiCommands() : [];
   const guildIds = new Set();
   if (config.guildId) guildIds.add(config.guildId);
   for (const id of readyClient.guilds.cache.keys()) guildIds.add(id);
@@ -116,7 +107,11 @@ async function registerSlashCommands(readyClient) {
   for (const guildId of guildIds) {
     try {
       await rest.put(Routes.applicationGuildCommands(appId, guildId), { body });
-      console.log(`Registered ${body.length} slash command(s) in guild ${guildId}.`);
+      console.log(
+        body.length
+          ? `Registered ${body.length} slash command(s) in guild ${guildId}.`
+          : `Cleared slash commands in guild ${guildId}.`,
+      );
     } catch (error) {
       console.warn(`Could not update slash commands in guild ${guildId}:`, error.message || error);
     }
@@ -128,18 +123,6 @@ async function registerSlashCommands(readyClient) {
   } catch (error) {
     console.warn('Could not clear global slash commands:', error.message || error);
   }
-}
-
-function logInfractionRoles(readyClient) {
-  const guild = readyClient.guilds.cache.get(config.guildId);
-  if (!guild) return;
-  const resolved = resolveInfractionRoles(guild, config.infractions.roleIds);
-  const found = resolved.filter((entry) => entry.roleId);
-  const missing = resolved.filter((entry) => !entry.roleId);
-  console.log(
-    `Infraction roles: ${found.map((entry) => `${entry.name} (=${entry.role.name})`).join(', ') || 'none found'}` +
-      (missing.length ? ` · missing: ${missing.map((entry) => entry.name).join(', ')}` : ''),
-  );
 }
 
 async function start() {
@@ -191,25 +174,16 @@ async function start() {
       console.warn('Could not set presence:', error.message),
     );
 
-    logInfractionRoles(readyClient);
     await registerSlashCommands(readyClient);
     await startWebPanel(readyClient);
   });
 
-  // /ai question slash command and /infract staff infraction command.
+  // /ai ask and /ai imagine slash commands.
   client.on(Events.InteractionCreate, (interaction) => {
-    if (!interaction.isChatInputCommand()) return;
-    if (interaction.commandName === 'ai') {
-      handleAiCommand(interaction, gemini, { faq: serverFaq, knownUserIds }).catch((error) =>
-        console.warn('AI command handler failed:', error.message || error),
-      );
-      return;
-    }
-    if (interaction.commandName === 'infract') {
-      handleInfractCommand(interaction, { client }).catch((error) =>
-        console.warn('Infraction command handler failed:', error.message || error),
-      );
-    }
+    if (!interaction.isChatInputCommand() || interaction.commandName !== 'ai') return;
+    handleAiCommand(interaction, gemini, { faq: serverFaq, knownUserIds }).catch((error) =>
+      console.warn('AI command handler failed:', error.message || error),
+    );
   });
 
   // Auto-reaction pings: react when a configured member is pinged or a trigger
