@@ -15,15 +15,15 @@ const {
   describePresence,
 } = require('../presence');
 
-test('default presence matches Watching Emergency Hamburg | /promote', () => {
+test('default presence matches Watching TRP | Texas Roleplay', () => {
   const payload = buildPresencePayload();
   assert.equal(DEFAULT_STATUS, 'online');
   assert.equal(DEFAULT_ACTIVITY_TYPE, 'Watching');
-  assert.equal(DEFAULT_ACTIVITY_TEXT, 'Emergency Hamburg | /promote');
+  assert.equal(DEFAULT_ACTIVITY_TEXT, 'TRP | Texas Roleplay');
   assert.deepEqual(payload, {
     status: 'online',
     activities: [
-      { type: ActivityType.Watching, name: 'Emergency Hamburg | /promote' },
+      { type: ActivityType.Watching, name: 'TRP | Texas Roleplay' },
     ],
   });
 });
@@ -111,7 +111,7 @@ test('buildPresencePayload supports custom status, playing, streaming and empty 
 test('describePresence summarizes the payload for the startup log', () => {
   assert.equal(
     describePresence(buildPresencePayload()),
-    'online — Watching Emergency Hamburg | /promote',
+    'online — Watching TRP | Texas Roleplay',
   );
   assert.equal(
     describePresence(buildPresencePayload({ status: 'idle', activityType: 'Custom', activityText: 'Hello' })),

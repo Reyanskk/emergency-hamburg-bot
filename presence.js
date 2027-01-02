@@ -4,7 +4,7 @@ const { ActivityType } = require('discord.js');
 
 const DEFAULT_STATUS = 'online';
 const DEFAULT_ACTIVITY_TYPE = 'Watching';
-const DEFAULT_ACTIVITY_TEXT = 'Emergency Hamburg | /promote';
+const DEFAULT_ACTIVITY_TEXT = 'TRP | Texas Roleplay';
 const MAX_ACTIVITY_NAME_LENGTH = 128;
 
 const STATUS_ALIASES = {
@@ -57,7 +57,7 @@ function resolveActivityType(value, fallback = ActivityType.Watching) {
 }
 
 // Builds the object passed to client.user.setPresence() from env-style
-// settings. Defaults reproduce "Watching Emergency Hamburg | /promote".
+// settings. Defaults reproduce "Watching TRP | Texas Roleplay".
 function buildPresencePayload({
   status = DEFAULT_STATUS,
   activityType = DEFAULT_ACTIVITY_TYPE,

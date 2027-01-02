@@ -2,26 +2,33 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
-const path = require('node:path');
 
-const ROOT = path.join(__dirname, '..');
+const config = require('../config');
 
-function readFlag(value) {
-  const env = { ...process.env };
-  delete env.BOT_FETCH_ONLY;
-  if (value !== undefined) env.BOT_FETCH_ONLY = value;
-  const output = execFileSync(
-    process.execPath,
-    ['-e', "process.stdout.write(JSON.stringify({ fetchOnly: require('./config').fetchOnly }))"],
-    { cwd: ROOT, env, encoding: 'utf8' },
+test('config only exposes auto reactions, presence and web panel settings', () => {
+  for (const key of ['token', 'guildId', 'dataDir', 'presence', 'autoReactions', 'web']) {
+    assert.ok(key in config, `missing config.${key}`);
+  }
+  for (const key of [
+    'tiers',
+    'rankChain',
+    'infractions',
+    'channels',
+    'applications',
+    'ssu',
+    'prefixes',
+    'fetchOnly',
+    'colors',
+    'managerRoleNames',
+  ]) {
+    assert.equal(key in config, false, `config.${key} should be removed`);
+  }
+  assert.equal(config.autoReactions.enabled, true);
+  assert.equal(config.autoReactions.rules.length, 3);
+  assert.deepEqual(
+    config.autoReactions.rules.map((rule) => rule.keywords[0]),
+    ['kyro', 'rey', 'ted'],
   );
-  return JSON.parse(output.trim()).fetchOnly;
-}
-
-test('commands are enabled by default and fetch-only mode can be turned on with BOT_FETCH_ONLY=true', () => {
-  assert.equal(readFlag(undefined), false);
-  assert.equal(readFlag('true'), true);
-  assert.equal(readFlag('false'), false);
-  assert.equal(readFlag('0'), false);
+  assert.equal(typeof config.presence.status, 'string');
+  assert.equal(typeof config.web.port, 'number');
 });

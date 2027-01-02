@@ -14,13 +14,6 @@ function envId(name, fallback = '') {
   return /^\d+$/.test(value) ? value : '';
 }
 
-function envList(name) {
-  return envText(name)
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-}
-
 function envBool(name, fallback = false) {
   const value = envText(name).toLowerCase();
   if (!value) return fallback;
@@ -29,27 +22,11 @@ function envBool(name, fallback = false) {
   return fallback;
 }
 
-function envNumber(name, fallback) {
-  const value = envText(name);
-  if (!value) return fallback;
-  const num = Number(value);
-  return Number.isFinite(num) && num >= 0 ? num : fallback;
-}
-
-// Staff application cooldown is disabled: members can always apply again
-// right away. (STAFF_APPLICATION_COOLDOWN_HOURS is intentionally ignored.)
-const applicationCooldownHours = 0;
-const applicationTimeoutMinutes = envNumber('STAFF_APPLICATION_TIMEOUT_MINUTES', 30);
-// Kept for compatibility; not used while the cooldown is disabled.
-const applicationCooldownBypass = [
-  ...new Set([...envList('STAFF_APPLICATION_COOLDOWN_BYPASS'), 'quinn.js', 'lostinher']),
-];
-
 // Web panel port: WEB_PORT wins, then PORT / SERVER_PORT (many hosts set these automatically).
 const webPortText = envText('WEB_PORT') || envText('PORT') || envText('SERVER_PORT');
 const webPort = /^\d+$/.test(webPortText) && Number(webPortText) > 0 ? Number(webPortText) : 0;
 
-// Optional web panel for sending messages to any channel in the server.
+// Password-protected web panel for sending messages/embeds and managing auto reactions.
 // Starts only when a port AND a password are configured.
 const web = {
   enabled: envBool('WEB_ENABLED', Boolean(webPort)),
@@ -58,175 +35,26 @@ const web = {
   password: envText('WEB_PASSWORD'),
 };
 
-// Team / division tiers, in the order they appear in the rank chain.
-// Each tier has its server team/division role, which /promote and /setup sync.
-const tiers = {
-  ownership: {
-    key: 'ownership',
-    label: 'Ownership Team',
-    emoji: '👑',
-    color: 0xf59e0b,
-    roleName: envText('OWNERSHIP_ROLE_NAME', 'Ownership'),
-  },
-  highRank: {
-    key: 'highRank',
-    label: 'High Rank Team',
-    emoji: '🏆',
-    color: 0x8b5cf6,
-    roleName: envText('HIGH_RANK_ROLE_NAME', 'High Rank'),
-  },
-  administration: {
-    key: 'administration',
-    label: 'Administration Division',
-    emoji: '⚜️',
-    color: 0x3b82f6,
-    roleName: envText('ADMIN_DIVISION_ROLE_NAME', 'Administration Division'),
-  },
-  moderation: {
-    key: 'moderation',
-    label: 'Moderation Division',
-    emoji: '🛡️',
-    color: 0x10b981,
-    roleName: envText('MOD_DIVISION_ROLE_NAME', 'Moderation Division'),
-  },
-};
-
-// Rank chain from HIGHEST to LOWEST.
-// /promote moves one step up this list; /demote moves one step down.
-// Members keep exactly one rank role; the matching tier role is assigned too.
-//
-// Role matching ignores case, spaces, punctuation and emoji, so the server's
-// actual role names below are matched even if emoji/casing changes later.
-const rankChain = [
-  // 👑 Ownership Team
-  { key: 'owner', name: 'Owner', tier: 'ownership' },
-  { key: 'coOwner', name: 'Co Owner', tier: 'ownership' },
-  { key: 'ownersAssistant', name: 'Owner’s Assistant', tier: 'ownership' },
-
-  // 🏆 High Rank Team
-  { key: 'headOfStaff', name: 'Head Of Staff', tier: 'highRank' },
-  { key: 'manager', name: 'Manager', tier: 'highRank' },
-  { key: 'seniorSupervisor', name: 'Senior Supervisor', tier: 'highRank' },
-  { key: 'supervisor', name: 'Supervisor', tier: 'highRank' },
-
-  // ⚜️ Administration Division
-  { key: 'headAdministrator', name: 'Head Administrator', tier: 'administration' },
-  { key: 'leadAdministrator', name: 'Lead Administrator', tier: 'administration' },
-  { key: 'administrator', name: 'Administrator', tier: 'administration' },
-  { key: 'juniorAdministrator', name: 'Junior Administrator', tier: 'administration' },
-
-  // 🛡️ Moderation Division
-  { key: 'headModerator', name: 'Head Moderator', tier: 'moderation' },
-  { key: 'leadModerator', name: 'Lead Moderator', tier: 'moderation' },
-  { key: 'moderator', name: 'Moderator', tier: 'moderation' },
-  { key: 'juniorModerator', name: 'Junior Moderator', tier: 'moderation' },
-  { key: 'trialModerator', name: 'Trial Moderator', tier: 'moderation' },
-];
-
-// Staff infractions, from first (lowest) to last (highest). /infract gives the
-// next role in this order by default. /setup run creates any missing infraction
-// roles and gives every one of them the same red colour (colors.error).
-const infractions = [
-  { key: 'warning1', name: 'Warning 1' },
-  { key: 'warning2', name: 'Warning 2' },
-  { key: 'warning3', name: 'Warning 3' },
-  { key: 'strike1', name: 'Strike 1' },
-  { key: 'strike2', name: 'Strike 2' },
-  { key: 'strike3', name: 'Strike 3' },
-];
-
 const config = {
   token: envText('DISCORD_TOKEN'),
-  clientId: envId('CLIENT_ID'),
   guildId: envId('GUILD_ID'),
-  // Fetch-only mode disables all slash commands and bot features (promote,
-  // demote, infract, applications, SSU, prefixes, auto reactions, panel).
-  // Off by default so commands and features are enabled; set
-  // BOT_FETCH_ONLY=true to temporarily disable them.
-  fetchOnly: envBool('BOT_FETCH_ONLY', false),
   dataDir: envText('DATA_DIR') ? path.resolve(envText('DATA_DIR')) : path.join(__dirname, 'data'),
 
-  colors: {
-    accent: 0x2563eb,
-    success: 0x16a34a,
-    error: 0xdc2626,
-    warning: 0xf59e0b,
-    neutral: 0x64748b,
-  },
-
-  // Channels where the bot posts public logs. IDs take priority over names.
-  // Name matching ignores #, case, spaces, emoji and punctuation.
-  channels: {
-    promotions: {
-      id: envId('PROMOTIONS_CHANNEL_ID') || '1581209360569208832',
-      name: envText('PROMOTIONS_CHANNEL_NAME', 'promotions'),
-    },
-    infractions: {
-      id: envId('INFRACTIONS_CHANNEL_ID') || '1581207782491955230',
-      name: envText('INFRACTIONS_CHANNEL_NAME', 'infractions'),
-    },
-    // Where completed staff applications are posted for Ownership to review.
-    // Matches `⌈📋⌋-applications-submissions`; falls back to legacy names.
-    staffApplications: {
-      id: envId('STAFF_APPLICATION_CHANNEL_ID') || '1582010011134066768',
-      name: envText('STAFF_APPLICATION_CHANNEL_NAME', 'applications-submissions'),
-      fallbackNames: ['applications-submissions', 'staff-applications', 'application-submissions'],
-    },
-    // Channel containing the public "Apply Now" panel message. Matches
-    // `「📄」application`; falls back to legacy names.
-    becomeStaff: {
-      id: envId('BECOME_STAFF_CHANNEL_ID') || '1581598511479128154',
-      name: envText('BECOME_STAFF_CHANNEL_NAME', 'application'),
-      fallbackNames: ['application', 'become-staff', 'staff-application'],
-    },
-  },
-
-  // Staff application settings. Applicant channels are created under
-  // STAFF_APPLICATION_CATEGORY_ID (defaults to the application channel's category).
-  applications: {
-    categoryId: envId('STAFF_APPLICATION_CATEGORY_ID'),
-    cooldownHours: applicationCooldownHours,
-    cooldownMs: applicationCooldownHours * 60 * 60 * 1000,
-    timeoutMinutes: applicationTimeoutMinutes,
-    timeoutMs: applicationTimeoutMinutes * 60 * 1000,
-    cooldownBypass: applicationCooldownBypass,
-    // Roles given when an application is accepted (in addition to the
-    // Trial Moderator rank and Moderation Division roles from the chain).
-    staffTeamRoleId: envId('STAFF_TEAM_ROLE_ID'),
-    staffTeamRoleName: envText('STAFF_TEAM_ROLE_NAME', 'Staff Team🛡️'),
-    supportTeamRoleId: envId('SUPPORT_TEAM_ROLE_ID'),
-    supportTeamRoleName: envText('SUPPORT_TEAM_ROLE_NAME', 'Support Team'),
-  },
-
-  tiers,
-  rankChain,
-  infractions,
-
-  // Extra roles (besides Ownership ranks/role and High Rank role) that may
-  // use /promote and /demote. Comma-separated role names in MANAGER_ROLE_NAMES.
-  managerRoleNames: envList('MANAGER_ROLE_NAMES'),
-
-  // Automatic "PREFIX | Name" nicknames for rank holders (accept/promote/
-  // demote/manual role changes). /syncprefix still works when disabled.
-  prefixes: {
-    enabled: envBool('RANK_PREFIX_ENABLED', true),
-  },
-
-  // Bot presence: the status and "Watching ..." activity line.
+  // Bot presence: the status and activity line.
   presence: {
     status: envText('BOT_STATUS', 'online'),
     activityType: envText('BOT_ACTIVITY_TYPE', 'Watching'),
     activityText: envText(
       'BOT_ACTIVITY_TEXT',
-      envText('BOT_ACTIVITY_NAME', 'Emergency Hamburg | /promote'),
+      envText('BOT_ACTIVITY_NAME', 'TRP | Texas Roleplay'),
     ),
     activityUrl: envText('BOT_ACTIVITY_URL'),
   },
 
-  // Automatic reactions when specific members are pinged, or when a message
-  // says one of the rule keywords (whole word, case-insensitive).
-  // The emojis are application emojis, so their names are needed in the
-  // reaction key alongside the ID (resolved from Discord when added).
+  // Auto-reaction pings: when one of these members is pinged or a message says
+  // one of the keywords (whole word, case-insensitive), the bot reacts with the
+  // matching bot application emoji. The emoji names are needed in the reaction
+  // key alongside the ID. More rules can be added from the web panel.
   autoReactions: {
     enabled: envBool('AUTO_REACT_ENABLED', true),
     rules: [
@@ -252,22 +80,6 @@ const config = {
         keywords: ['ted'],
       },
     ],
-  },
-
-  // Server Start Up (/ssu) session polls.
-  ssu: {
-    pollChannel: {
-      id: envId('SSU_POLL_CHANNEL_ID') || '1581190046437081162',
-      name: envText('SSU_POLL_CHANNEL_NAME', 'staff-sub-announcement'),
-    },
-    startChannel: {
-      id: envId('SSU_START_CHANNEL_ID') || '1581699873588387901',
-      name: envText('SSU_START_CHANNEL_NAME', 'server-start-up'),
-    },
-    pingRoleId: envId('SSU_PING_ROLE_ID') || '1588507500834197617',
-    pingRoleName: envText('SSU_PING_ROLE_NAME', 'SSU Ping'),
-    // Extra role names (besides staff ranks / Staff Team) allowed to host an SSU.
-    hostRoleNames: envList('SSU_HOST_ROLE_NAMES'),
   },
 
   web,
