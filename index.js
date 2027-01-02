@@ -139,7 +139,7 @@ async function start() {
   });
 
   // Auto-reaction pings: react when a configured member is pinged or a trigger
-  // keyword is said in a server message. Also handles the ".ai <prompt>" text
+  // keyword is said in a server message. Also handles the "!ai <prompt>" text
   // command (same behaviour as /ai).
   client.on(Events.MessageCreate, (message) => {
     if (autoReacter && config.autoReactions.enabled) {

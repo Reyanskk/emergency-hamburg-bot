@@ -120,11 +120,12 @@ test('buildChannelContext lists categories, mentions, types, topics and loose ch
   const context = buildChannelContext(makeGuild());
   assert.match(context, /Category: 📢 information/);
   assert.match(context, /Category: 💬 community/);
-  assert.match(context, /<#101> \(text\) — Read these first/);
-  assert.match(context, /<#102> \(announcement\)/);
-  assert.match(context, /<#201> \(text\) — Talk here nicely/);
-  assert.match(context, /<#202> \(text\) \[NSFW\]/);
-  assert.match(context, /Uncategorized:\n- <#301> \(voice\)/);
+  assert.match(context, /- #rules <#101> \(text\) — Read these first/);
+  assert.match(context, /- #announcements <#102> \(announcement\)/);
+  assert.match(context, /- #general-chat <#201> \(text\) — Talk here nicely/);
+  assert.match(context, /- #support <#202> \(text\) \[NSFW\]/);
+  assert.match(context, /Uncategorized:\n- #lonely-voice <#301> \(voice\)/);
+  assert.match(context, /- #rules <#101>/);
   assert.equal(context.indexOf('📢 information') < context.indexOf('💬 community'), true);
   assert.equal(context.indexOf('<#101>') < context.indexOf('<#102>'), true);
 
@@ -283,7 +284,7 @@ test('handleAiCommand surfaces errors safely and reports missing configuration',
 });
 
 function makeMessage({
-  content = '.ai hello',
+  content = '!ai hello',
   guild = makeGuild(),
   guildId = '1',
   channelId = '99',
@@ -325,19 +326,20 @@ function makeMessage({
   };
 }
 
-test('parseAiPrefix matches ".ai <prompt>" only', () => {
-  assert.equal(parseAiPrefix('.ai where are the rules?'), 'where are the rules?');
-  assert.equal(parseAiPrefix('  .AI   hello  '), 'hello');
-  assert.equal(parseAiPrefix('.ai\nhello\nworld'), 'hello\nworld');
-  assert.equal(parseAiPrefix('.ai'), '');
-  assert.equal(parseAiPrefix('.ai   '), '');
-  assert.equal(parseAiPrefix('.aihello'), null);
-  assert.equal(parseAiPrefix('hey .ai hello'), null);
+test('parseAiPrefix matches "!ai <prompt>" only', () => {
+  assert.equal(parseAiPrefix('!ai where are the rules?'), 'where are the rules?');
+  assert.equal(parseAiPrefix('  !AI   hello  '), 'hello');
+  assert.equal(parseAiPrefix('!ai\nhello\nworld'), 'hello\nworld');
+  assert.equal(parseAiPrefix('!ai'), '');
+  assert.equal(parseAiPrefix('!ai   '), '');
+  assert.equal(parseAiPrefix('!aihello'), null);
+  assert.equal(parseAiPrefix('.ai hello'), null);
+  assert.equal(parseAiPrefix('hey !ai hello'), null);
   assert.equal(parseAiPrefix('hello'), null);
   assert.equal(parseAiPrefix(undefined), null);
 });
 
-test('.ai replies with channel-aware Gemini answers and shares chat history with /ai', async () => {
+test('!ai replies with channel-aware Gemini answers and shares chat history with /ai', async () => {
   const store = createChatStore();
   const seen = [];
   const gemini = {
@@ -347,7 +349,7 @@ test('.ai replies with channel-aware Gemini answers and shares chat history with
     },
   };
 
-  const first = makeMessage({ content: '.ai where are the rules?' });
+  const first = makeMessage({ content: '!ai where are the rules?' });
   assert.equal(await handleAiPrefixMessage(first, gemini, { chatStore: store }), true);
   assert.equal(seen[0].prompt, 'where are the rules?');
   assert.deepEqual(seen[0].history, []);
@@ -356,7 +358,7 @@ test('.ai replies with channel-aware Gemini answers and shares chat history with
   assert.equal(first.calls.replies[0].content, 'First answer');
   assert.deepEqual(first.calls.replies[0].allowedMentions, { parse: [], repliedUser: false });
 
-  // /ai sees the previous .ai turn for the same user and channel.
+  // /ai sees the previous !ai turn for the same user and channel.
   const slash = makeInteraction({ prompt: 'and where is support?' });
   await handleAiCommand(slash, gemini, { chatStore: store });
   assert.deepEqual(seen[1].history, [
@@ -364,15 +366,15 @@ test('.ai replies with channel-aware Gemini answers and shares chat history with
     { role: 'model', text: 'First answer' },
   ]);
 
-  // .ai sees the previous /ai turn too.
-  const third = makeMessage({ content: '.ai thanks', userId: '42' });
+  // !ai sees the previous /ai turn too.
+  const third = makeMessage({ content: '!ai thanks', userId: '42' });
   await handleAiPrefixMessage(third, gemini, { chatStore: store });
   assert.equal(seen[2].history.length, 4);
 });
 
-test('.ai ignores bots and other messages, and shows usage on an empty prompt', async () => {
+test('!ai ignores bots and other messages, and shows usage on an empty prompt', async () => {
   const gemini = { ask: async () => ({ text: 'nope' }) };
-  const botMessage = makeMessage({ content: '.ai hi', bot: true });
+  const botMessage = makeMessage({ content: '!ai hi', bot: true });
   assert.equal(await handleAiPrefixMessage(botMessage, gemini, { chatStore: createChatStore() }), false);
   assert.equal(botMessage.calls.replies.length, 0);
 
@@ -380,15 +382,15 @@ test('.ai ignores bots and other messages, and shows usage on an empty prompt', 
   assert.equal(await handleAiPrefixMessage(normal, gemini, { chatStore: createChatStore() }), false);
   assert.equal(normal.calls.replies.length, 0);
 
-  const empty = makeMessage({ content: '.ai' });
+  const empty = makeMessage({ content: '!ai' });
   await handleAiPrefixMessage(empty, gemini, { chatStore: createChatStore() });
-  assert.match(empty.calls.replies[0].content, /Usage: `\.ai <prompt>`/);
+  assert.match(empty.calls.replies[0].content, /Usage: `\!ai <prompt>`/);
 });
 
-test('.ai splits long answers, reports errors and handles missing configuration', async () => {
+test('!ai splits long answers, reports errors and handles missing configuration', async () => {
   const store = createChatStore();
   const longText = `${'word '.repeat(500)}\n${'more '.repeat(500)}`;
-  const longMessage = makeMessage({ content: '.ai long' });
+  const longMessage = makeMessage({ content: '!ai long' });
   await handleAiPrefixMessage(longMessage, { ask: async () => ({ text: longText }) }, { chatStore: store });
   assert.equal(longMessage.calls.replies.length, 1);
   assert.equal(longMessage.calls.sends.length > 0, true);
@@ -396,7 +398,7 @@ test('.ai splits long answers, reports errors and handles missing configuration'
     assert.deepEqual(send.allowedMentions, { parse: [] });
   }
 
-  const rateLimited = makeMessage({ content: '.ai hi' });
+  const rateLimited = makeMessage({ content: '!ai hi' });
   await handleAiPrefixMessage(
     rateLimited,
     {
@@ -410,7 +412,7 @@ test('.ai splits long answers, reports errors and handles missing configuration'
   );
   assert.match(rateLimited.calls.replies[0].content, /rate limit/i);
 
-  const crashed = makeMessage({ content: '.ai hi' });
+  const crashed = makeMessage({ content: '!ai hi' });
   await handleAiPrefixMessage(
     crashed,
     {
@@ -425,7 +427,7 @@ test('.ai splits long answers, reports errors and handles missing configuration'
     'Something went wrong while talking to Gemini. Try again.',
   );
 
-  const missing = makeMessage({ content: '.ai hi' });
+  const missing = makeMessage({ content: '!ai hi' });
   await handleAiPrefixMessage(missing, null, { chatStore: store });
   assert.match(missing.calls.replies[0].content, /GEMINI_API_KEY/);
 });
@@ -451,7 +453,7 @@ test('extractMessageText reads content, embeds and attachment descriptions', () 
 
 const BOT_CLIENT = { user: { id: 'bot-1' } };
 
-test('replying to a message with just .ai uses the replied message as the prompt', async () => {
+test('replying to a message with just !ai uses the replied message as the prompt', async () => {
   const store = createChatStore();
   const seen = [];
   const gemini = {
@@ -468,7 +470,7 @@ test('replying to a message with just .ai uses the replied message as the prompt
     author: { id: '7', bot: false },
   };
   const reply = makeMessage({
-    content: '.ai',
+    content: '!ai',
     reference: { messageId: 'orig' },
     fetchReference: async () => original,
     client: BOT_CLIENT,
@@ -480,12 +482,12 @@ test('replying to a message with just .ai uses the replied message as the prompt
   assert.equal(reply.calls.replies[0].content, 'Here is how to apply.');
   assert.equal(reply.calls.typing, 1);
   // The combined prompt is saved in chat history.
-  const next = makeMessage({ content: '.ai and what next?' });
+  const next = makeMessage({ content: '!ai and what next?' });
   await handleAiPrefixMessage(next, gemini, { chatStore: store });
   assert.match(seen[1].history[0].text, /How do I apply for staff\?/);
 });
 
-test('replying with .ai and extra text includes both the quoted message and the request', async () => {
+test('replying with !ai and extra text includes both the quoted message and the request', async () => {
   const seen = [];
   const gemini = {
     ask: async (input) => {
@@ -501,7 +503,7 @@ test('replying with .ai and extra text includes both the quoted message and the 
     author: { id: '7', bot: false },
   };
   const reply = makeMessage({
-    content: '.ai explain this simply',
+    content: '!ai explain this simply',
     reference: { messageId: 'orig' },
     fetchReference: async () => original,
     client: BOT_CLIENT,
@@ -513,7 +515,7 @@ test('replying with .ai and extra text includes both the quoted message and the 
   assert.equal(reply.calls.replies[0].content, 'Simple explanation');
 });
 
-test('replying to the bot with .ai continues the conversation', async () => {
+test('replying to the bot with !ai continues the conversation', async () => {
   const seen = [];
   const gemini = {
     ask: async (input) => {
@@ -530,7 +532,7 @@ test('replying to the bot with .ai continues the conversation', async () => {
   };
 
   const bare = makeMessage({
-    content: '.ai',
+    content: '!ai',
     reference: { messageId: 'bot-msg' },
     fetchReference: async () => botMessage,
     client: BOT_CLIENT,
@@ -541,7 +543,7 @@ test('replying to the bot with .ai continues the conversation', async () => {
   assert.equal(bare.calls.replies[0].content, 'Follow-up answer');
 
   const withText = makeMessage({
-    content: '.ai give me more detail',
+    content: '!ai give me more detail',
     reference: { messageId: 'bot-msg' },
     fetchReference: async () => botMessage,
     client: BOT_CLIENT,
@@ -568,7 +570,7 @@ test('replying to an embed-only message uses the embed text', async () => {
     author: { id: '8', bot: false },
   };
   const reply = makeMessage({
-    content: '.ai',
+    content: '!ai',
     reference: { messageId: 'embed-msg' },
     fetchReference: async () => embedMessage,
     client: BOT_CLIENT,
@@ -578,7 +580,7 @@ test('replying to an embed-only message uses the embed text', async () => {
   assert.match(seen[0].prompt, /Follow the rules\./);
 });
 
-test('reply edge cases: empty quoted message, fetch failure, and plain .ai', async () => {
+test('reply edge cases: empty quoted message, fetch failure, and plain !ai', async () => {
   let asked = 0;
   const gemini = {
     ask: async () => {
@@ -589,7 +591,7 @@ test('reply edge cases: empty quoted message, fetch failure, and plain .ai', asy
 
   const emptyOriginal = { id: 'e', content: '', embeds: [], attachments: [], author: { id: '8' } };
   const emptyReply = makeMessage({
-    content: '.ai',
+    content: '!ai',
     reference: { messageId: 'e' },
     fetchReference: async () => emptyOriginal,
     client: BOT_CLIENT,
@@ -599,7 +601,7 @@ test('reply edge cases: empty quoted message, fetch failure, and plain .ai', asy
   assert.equal(asked, 0);
 
   const failedFetch = makeMessage({
-    content: '.ai',
+    content: '!ai',
     reference: { messageId: 'gone' },
     fetchReference: async () => {
       throw new Error('Unknown Message');
@@ -612,7 +614,7 @@ test('reply edge cases: empty quoted message, fetch failure, and plain .ai', asy
 
   // With an explicit prompt, a failed quote fetch still answers the prompt.
   const failedWithPrompt = makeMessage({
-    content: '.ai what are the rules?',
+    content: '!ai what are the rules?',
     reference: { messageId: 'gone' },
     fetchReference: async () => {
       throw new Error('Unknown Message');
@@ -623,9 +625,9 @@ test('reply edge cases: empty quoted message, fetch failure, and plain .ai', asy
   assert.equal(asked, 1);
   assert.equal(failedWithPrompt.calls.replies[0].content, 'answer');
 
-  const plain = makeMessage({ content: '.ai' });
+  const plain = makeMessage({ content: '!ai' });
   await handleAiPrefixMessage(plain, gemini, { chatStore: createChatStore() });
-  assert.match(plain.calls.replies[0].content, /Usage: `\.ai <prompt>` — or reply to a message with `\.ai`/);
+  assert.match(plain.calls.replies[0].content, /Usage: `\!ai <prompt>` — or reply to a message with `\!ai`/);
   assert.equal(asked, 1);
 });
 
@@ -676,7 +678,7 @@ test('memberCanViewChannel and buildChannelContext hide channels the member cann
   // The private category has no visible children left, so its name is hidden too.
   assert.doesNotMatch(context, /📢 information/);
   // Its visible sibling is shown uncategorized instead of leaking the hidden category.
-  assert.match(context, /Uncategorized:[\s\S]*- <#101> \(text\)/);
+  assert.match(context, /Uncategorized:[\s\S]*- #rules <#101> \(text\)/);
   assert.match(context, /<#201>/);
   assert.match(context, /<#202>/);
 
@@ -701,7 +703,7 @@ test('buildSystemInstruction adds the server FAQ when present', () => {
   assert.equal(faqLine.length, 6000);
 });
 
-test('/ai and .ai pass the member and FAQ to Gemini and only list viewable channels', async () => {
+test('/ai and !ai pass the member and FAQ to Gemini and only list viewable channels', async () => {
   const { PermissionFlagsBits } = require('discord.js');
   const member = { id: '42' };
   const guild = withPermissions(makeGuild(), (channel, who, flag) => {
@@ -724,7 +726,7 @@ test('/ai and .ai pass the member and FAQ to Gemini and only list viewable chann
   assert.doesNotMatch(seen[0].systemInstruction, /<#102>/);
   assert.match(seen[0].systemInstruction, /<#101>/);
 
-  const message = makeMessage({ content: '.ai and where is support?', guild, member });
+  const message = makeMessage({ content: '!ai and where is support?', guild, member });
   await handleAiPrefixMessage(message, gemini, { chatStore: createChatStore(), faq });
   assert.match(seen[1].systemInstruction, /Server Start-Up happens on weekends\./);
   assert.doesNotMatch(seen[1].systemInstruction, /<#102>/);
@@ -858,7 +860,7 @@ test('buildSystemInstruction includes the member profile and role guidance only 
   assert.doesNotMatch(anonymous, /Tailor your answer/);
 });
 
-test('/ai and .ai send the member roles to Gemini, with a member cache fallback for .ai', async () => {
+test('/ai and !ai send the member roles to Gemini, with a member cache fallback for !ai', async () => {
   const { guild, member } = makeRoleGuild({
     memberAllowed: () => true,
     everyoneAllowed: (channel) => channel.id !== '102' && channel.id !== '10',
@@ -878,15 +880,15 @@ test('/ai and .ai send the member roles to Gemini, with a member cache fallback 
   assert.match(seen[0].systemInstruction, /Likely staff or has special access/);
   assert.match(seen[0].systemInstruction, /<#102>/);
 
-  // .ai without message.member resolves the member from the guild cache.
+  // !ai without message.member resolves the member from the guild cache.
   guild.members = { cache: new Map([['42', member]]) };
-  const message = makeMessage({ content: '.ai and for staff?', guild, member: null });
+  const message = makeMessage({ content: '!ai and for staff?', guild, member: null });
   await handleAiPrefixMessage(message, gemini, { chatStore: createChatStore() });
   assert.match(seen[1].systemInstruction, /"Moderator", "Staff Team"/);
 
-  // .ai resolves via fetch when the member is not cached.
+  // !ai resolves via fetch when the member is not cached.
   guild.members = { cache: new Map(), fetch: async () => member };
-  const fetched = makeMessage({ content: '.ai hello', guild, member: null });
+  const fetched = makeMessage({ content: '!ai hello', guild, member: null });
   await handleAiPrefixMessage(fetched, gemini, { chatStore: createChatStore() });
   assert.match(seen[2].systemInstruction, /"Moderator", "Staff Team"/);
 

@@ -116,7 +116,8 @@ function buildChannelContext(guild, { maxChannels = MAX_CHANNELS_IN_CONTEXT, mem
       return null;
     }
     count += 1;
-    const bits = [`- <#${channel.id}> (${channelTypeLabel(channel.type)})`];
+    const name = cleanLine(channel.name, 80).replace(/"/g, "'");
+    const bits = [`- #${name} <#${channel.id}> (${channelTypeLabel(channel.type)})`];
     if (channel.nsfw) bits.push('[NSFW]');
     const topic = cleanLine(channel.topic, 160);
     if (topic) bits.push(`— ${topic}`);
@@ -279,7 +280,7 @@ Tailor your answer to this member's roles and access level:
   const intro = `You are Reaction Roles, a helpful assistant for members of the Discord server "${guildName}".`;
   const channelGuidance = channelContext
     ? `Help members with questions about the server, especially finding the right channel (rules, announcements, support, reports, applications, general chat, etc.).
-When recommending a channel, use its exact channel mention from the list below (for example <#123456789012345678>). Only recommend channels from the list — never invent channels, names or IDs. If nothing fits well, say you are not sure and suggest the closest matches.
+Each line below shows the channel's real name, then its mention (<#id>), then its type and topic. When recommending a channel, match the member's question to the channel name/topic and use its exact mention (for example <#123456789012345678>) so it becomes a clickable link — mention names are also visible in your answer if useful. Only recommend channels from the list — never invent channels, names or IDs. If nothing fits well, say you are not sure and suggest the closest matches.
 
 Server channel list:
 ${channelContext}`
@@ -367,8 +368,8 @@ async function replyWithChunks(interaction, text) {
   }
 }
 
-// Matches ".ai <prompt>" (also ".ai" alone for reply/usage help). Case-insensitive.
-const AI_PREFIX_PATTERN = /^\.ai(?:\s+([\s\S]+))?$/i;
+// Matches "!ai <prompt>" (also "!ai" alone for reply/usage help). Case-insensitive.
+const AI_PREFIX_PATTERN = /^!ai(?:\s+([\s\S]+))?$/i;
 
 function parseAiPrefix(content) {
   if (typeof content !== 'string') return null;
@@ -486,8 +487,8 @@ async function handleAiCommand(interaction, gemini, { chatStore = defaultChatSto
   }
 }
 
-// Handles ".ai <prompt>" messages, including replying to a message with just
-// ".ai" (uses the replied-to message as context). Shares conversation history
+// Handles "!ai <prompt>" messages, including replying to a message with just
+// "!ai" (uses the replied-to message as context). Shares conversation history
 // with /ai for the same user and channel.
 async function resolveMemberForMessage(message) {
   if (message?.member) return message.member;
@@ -512,11 +513,11 @@ async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatS
   const sendReply = (content) =>
     Promise.resolve(
       message.reply({ content, allowedMentions: { parse: [], repliedUser: false } }),
-    ).catch((error) => console.warn('Could not send .ai reply:', error.message || error));
+    ).catch((error) => console.warn('Could not send !ai reply:', error.message || error));
 
   const hasReference = Boolean(message.reference?.messageId);
   if (!prompt && !hasReference) {
-    await sendReply('Usage: `.ai <prompt>` — or reply to a message with `.ai`.');
+    await sendReply('Usage: `!ai <prompt>` — or reply to a message with `!ai`.');
     return true;
   }
 
@@ -533,7 +534,7 @@ async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatS
       const replied = await resolveRepliedMessage(message);
       if (!replied) {
         if (!prompt) {
-          await sendReply('I could not read the message you replied to. Try `.ai <prompt>`.');
+          await sendReply('I could not read the message you replied to. Try `!ai <prompt>`.');
           return true;
         }
       } else {
@@ -552,7 +553,7 @@ async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatS
           });
         } else if (!prompt) {
           await sendReply(
-            'I could not find any text in the message you replied to. Try `.ai <prompt>`.',
+            'I could not find any text in the message you replied to. Try `!ai <prompt>`.',
           );
           return true;
         }
@@ -582,7 +583,7 @@ async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatS
     for (const chunk of chunks.slice(1)) {
       await Promise.resolve(
         message.channel.send({ content: chunk, allowedMentions: { parse: [] } }),
-      ).catch((error) => console.warn('Could not send .ai follow-up:', error.message || error));
+      ).catch((error) => console.warn('Could not send !ai follow-up:', error.message || error));
     }
     chatStore.append(key, effectivePrompt, replyText);
     return true;

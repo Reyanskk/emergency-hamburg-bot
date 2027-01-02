@@ -2,7 +2,7 @@
 
 > Copy this file to `data/server-faq.md` and edit it with your real rules and
 > processes. The bot reads it at startup and gives it to Gemini for `/ai` and
-> `.ai`. You can use real channel mentions like `<#1580973643582808185>` (type
+> `!ai`. You can use real channel mentions like `<#1580973643582808185>` (type
 > `\#channel-name` in Discord to get one) — Gemini is told to only recommend
 > channels the member can see.
 >

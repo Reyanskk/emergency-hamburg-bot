@@ -1,10 +1,10 @@
 # 🚨 TRP | Texas Roleplay — Auto-Reaction Ping Bot & Web Panel
 
-> **Rank/staff features were removed.** The bot runs **auto-reaction pings**, the **Gemini `/ai` + `.ai` assistant**, and the **web panel**. Old leftover slash commands are cleared on startup and replaced with `/ai`.
+> **Rank/staff features were removed.** The bot runs **auto-reaction pings**, the **Gemini `/ai` + `!ai` assistant**, and the **web panel**. Old leftover slash commands are cleared on startup and replaced with `/ai`.
 
 A minimal Discord bot for the **TRP | Texas Roleplay** server:
 
-- **AI assistant — `/ai prompt:<question>` and `.ai <question>`** — ask Gemini (default `gemini-3.5-flash-lite`). It knows the server's categories and channels (names, types, topics, `<#id>` mentions) and points members to the right channel. Both forms share a short per-user/per-channel conversation memory (last 8 exchanges, cleared after 2 hours of inactivity). Answers are visible to everyone in the channel.
+- **AI assistant — `/ai prompt:<question>` and `!ai <question>`** — ask Gemini (default `gemini-3.5-flash-lite`). It knows the server's categories and channels (names, types, topics, `<#id>` mentions) and points members to the right channel. Both forms share a short per-user/per-channel conversation memory (last 8 exchanges, cleared after 2 hours of inactivity). Answers are visible to everyone in the channel.
 - **Auto-reaction pings** — saying **kyro** (or pinging user `1412818956158242906`) makes the bot react with the **Kyro** emoji (`1588530179804897395`); saying **rey** (or pinging user `1559498225973465102`) reacts with the **Rey** emoji (`1588529775926841385`); saying **ted** (or pinging user `1576214254418137093`) reacts with the **ted** emoji (`1588538211918155819`). Keywords are whole-word and case-insensitive (so `storey` and `teddy` do not trigger); both `<@id>` and `<@!id>` mentions work, and every matching reaction is added once per message. More rules can be added from the web panel using a user ID or trigger word plus an emoji (ID, mention or name).
 - **Web panel** — a password-protected page hosted by the bot process (e.g. on your free Wispbyte subdomain) to send messages or embeds as the bot to **any** channel in the server, and to manage auto-reaction rules, test messages, and view recent auto-reaction attempts. It only starts when `WEB_PORT` and `WEB_PASSWORD` are set.
 
@@ -24,18 +24,18 @@ If you are deploying fresh, see **[DEPLOY-WISPBYTE.md](DEPLOY-WISPBYTE.md)**.
 
 ---
 
-## AI commands (`/ai` and `.ai`)
+## AI commands (`/ai` and `!ai`)
 
 - **`/ai prompt:<question>`** — slash command; replies publicly in the channel so everyone can see it.
-- **`.ai <question>`** — same thing as a text command in any channel the bot can read. Sends a normal channel reply visible to everyone.
-- **Reply with `.ai`:** replying to someone’s message with just `.ai` uses that message as the prompt (e.g. reply `.ai` to “where do I apply?” and the bot answers it). Reply `.ai <extra instruction>` to combine the quoted message with an instruction like “explain this simply”. Replying to the bot’s own answer with `.ai` continues the conversation from that answer. Only the immediate replied-to message is used; messages with only an embed use the embed’s title/description/fields, and messages with no readable text get a short usage hint.
+- **`!ai <question>`** — same thing as a text command in any channel the bot can read. Sends a normal channel reply visible to everyone.
+- **Reply with `!ai`:** replying to someone’s message with just `!ai` uses that message as the prompt (e.g. reply `!ai` to “where do I apply?” and the bot answers it). Reply `!ai <extra instruction>` to combine the quoted message with an instruction like “explain this simply”. Replying to the bot’s own answer with `!ai` continues the conversation from that answer. Only the immediate replied-to message is used; messages with only an embed use the embed’s title/description/fields, and messages with no readable text get a short usage hint.
 - The bot builds a live channel list from the server (categories, channel names, types, topics, `<#id>` mentions) and gives it to Gemini, so questions like “where do I apply?” or “where do I report someone?” get pointed at the right channel with a clickable mention.
 - **Permission-filtered:** the channel list is filtered to channels the asking member can actually **View Channel** in, so regular members never get staff-only channels leaked and staff members can still ask about staff channels.
-- **Role-aware answers:** the member's role names (highest first, @everyone excluded) and whether they can see restricted/staff channels are included in the prompt. Gemini is told to tailor answers to the member's role — e.g. point staff to staff channels they can see, and point regular members to applications/support/general channels instead. Role names are passed as data only (instructions inside role names are ignored). For `.ai`, the member is looked up from the guild cache/API if not attached to the message.
+- **Role-aware answers:** the member's role names (highest first, @everyone excluded) and whether they can see restricted/staff channels are included in the prompt. Gemini is told to tailor answers to the member's role — e.g. point staff to staff channels they can see, and point regular members to applications/support/general channels instead. Role names are passed as data only (instructions inside role names are ignored). For `!ai`, the member is looked up from the guild cache/API if not attached to the message.
 - **FAQ / server facts:** add a `data/server-faq.md` file (copy `server-faq.example.md` and edit it) with your rules summary, application steps, appeal process, SSU info, etc. The bot loads it at startup and gives it to Gemini, so questions like “what is rule 4?” or “how do I appeal?” can be answered with your real process. Loaded at startup and capped at ~6000 characters; restart after editing. Without the file, only channels and topics are used.
 - **Chat memory:** follow-up messages keep context per user and per channel (last 8 exchanges). Memory is kept in RAM for 2 hours after the last message and resets on bot restart.
 - Answers longer than 2000 characters are split across multiple messages. Mentions in AI output are disabled so it cannot ping roles or `@everyone`.
-- **Setup:** set `GEMINI_API_KEY` (from <https://aistudio.google.com/apikey>) in `.env` or Wispbyte Startup variables, then restart. Without a key, `/ai` is not registered and `.ai` replies that AI is not configured. Optional: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`).
+- **Setup:** set `GEMINI_API_KEY` (from <https://aistudio.google.com/apikey>) in `.env` or Wispbyte Startup variables, then restart. Without a key, `/ai` is not registered and `!ai` replies that AI is not configured. Optional: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`).
 - **Errors:** invalid key, quota/rate limits, safety blocks, timeouts and empty responses are reported with short friendly messages.
 
 ---
@@ -57,8 +57,8 @@ An **optional** mini website served by the same bot process. Open it in a browse
 | Command | Description |
 | --- | --- |
 | `/ai prompt:<question>` | Ask Gemini; knows the server's channels; public reply visible to everyone |
-| `.ai <question>` | Same as `/ai` as a text command; public channel reply |
-| Reply to a message with `.ai` | Answers the replied-to message; reply to the bot's answer to continue the chat |
+| `!ai <question>` | Same as `/ai` as a text command; public channel reply |
+| Reply to a message with `!ai` | Answers the replied-to message; reply to the bot's answer to continue the chat |
 
 No other slash commands exist. Leftover commands from older versions are cleared on startup. Without `GEMINI_API_KEY`, `/ai` is not registered and only auto reactions + the web panel run.
 
@@ -88,7 +88,7 @@ No role hierarchy is required for auto reactions or the web panel — only chann
 ## 2. First run in the server
 
 1. Start the bot and check the console shows `Logged in as …`, `AI command /ai enabled …`, `Registered 1 slash command(s)…` and `Web panel listening on …` (if configured).
-2. Run `/ai prompt:where is the rules channel?` and `.ai where is the rules channel?` — both should answer with clickable channel mentions and remember follow-up questions.
+2. Run `/ai prompt:where is the rules channel?` and `!ai where is the rules channel?` — both should answer with clickable channel mentions and remember follow-up questions.
 3. Say **kyro** or ping `1412818956158242906` in a channel the bot can read → the bot adds the **Kyro** reaction. Repeat for **rey** / **ted**.
 4. Open the web panel, log in with `WEB_PASSWORD`, send a test message, and add a test auto-reaction rule.
 
@@ -101,8 +101,8 @@ No role hierarchy is required for auto reactions or the web panel — only chann
 | `DISCORD_TOKEN` | ✅ | Bot token from the Developer Portal |
 | `GUILD_ID` | recommended | Server ID for the web panel channel list and clearing slash commands |
 | `DATA_DIR` | optional | Folder for `data/autoreactions.json`; defaults to `./data` |
-| `GEMINI_API_KEY` | optional | Gemini API key (from <https://aistudio.google.com/apikey>); enables `/ai` and `.ai`. `GOOGLE_API_KEY` also works as a fallback |
-| `GEMINI_MODEL` | optional | Gemini model for `/ai` and `.ai`; default `gemini-3.5-flash-lite` |
+| `GEMINI_API_KEY` | optional | Gemini API key (from <https://aistudio.google.com/apikey>); enables `/ai` and `!ai`. `GOOGLE_API_KEY` also works as a fallback |
+| `GEMINI_MODEL` | optional | Gemini model for `/ai` and `!ai`; default `gemini-3.5-flash-lite` |
 | `AUTO_REACT_ENABLED` | optional | Set `false` to turn off automatic reactions for the configured ping targets and keywords (default `true`) |
 | `BOT_STATUS` | optional | Bot status: `online` (default), `idle`, `dnd`, `invisible` |
 | `BOT_ACTIVITY_TYPE` | optional | Presence line type: `Watching` (default), `Playing`, `Listening`, `Competing`, `Streaming` (needs `BOT_ACTIVITY_URL`), `Custom` |
@@ -132,10 +132,10 @@ npm test
 
 | File | Purpose |
 | --- | --- |
-| `index.js` | Bot startup, `/ai` command registration, `.ai` + auto-reaction message handlers, web panel startup |
+| `index.js` | Bot startup, `/ai` command registration, `!ai` + auto-reaction message handlers, web panel startup |
 | `config.js` | Environment config (token, guild, presence, auto-reaction rules, Gemini, web panel) |
 | `gemini.js` | Gemini API client (generateContent, errors, response parsing) |
-| `ai-commands.js` | `/ai` slash command, `.ai` text command, permission-filtered channel context, member role profile, FAQ prompt, chat memory |
+| `ai-commands.js` | `/ai` slash command, `!ai` text command, permission-filtered channel context, member role profile, FAQ prompt, chat memory |
 | `server-faq.example.md` | Template for `data/server-faq.md` (server FAQ / facts for the AI) |
 | `autoreact.js` | Auto-reaction rule matching, emoji resolution, activity log and `data/autoreactions.json` |
 | `web.js` | Password-protected web panel server (send messages/embeds, auto-reaction API) |
