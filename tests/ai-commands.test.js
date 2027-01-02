@@ -17,6 +17,7 @@ const {
   resolvePeopleForPrompt,
   extractMentionedUserIds,
   extractPersonQueries,
+  extractTagQueries,
   buildKnownMembersSection,
   createChatStore,
   chunkText,
@@ -1028,6 +1029,9 @@ test('resolveKnownMembers builds a known-people section for Kyro, Rey and Ted', 
 
   const section = buildKnownMembersSection(known);
   assert.match(section, /Server members you can identify/);
+  assert.match(section, /what is CFD\\?/);
+  assert.match(section, /this works for every tag/);
+  assert.match(section, /never "You are X"/);
   assert.match(section, /"FND \| Kyro" \(@almathepro24\) — top role: Founder/);
   assert.doesNotMatch(section, /Foundership Team|Development Team/);
   assert.match(section, /"FND \| Rey" \(@reyansktoo\)/);
@@ -1197,4 +1201,46 @@ test('known members only expose their top meaningful role (junk roles like "." a
   assert.match(section, /"FND \| Kyro" \(@almathepro24\) — top role: Founder/);
   assert.doesNotMatch(section, /Staff Team/);
   assert.doesNotMatch(section, /— top role: \./);
+});
+
+
+test('extractTagQueries resolves team tags like CFD, FND and SV', () => {
+  assert.deepEqual(extractTagQueries('what is CFD'), ['CFD']);
+  assert.deepEqual(extractTagQueries("what's FND?"), ['FND']);
+  assert.deepEqual(extractTagQueries('what does CFD mean?'), ['CFD']);
+  assert.deepEqual(extractTagQueries('what does cfd stand for'), ['cfd']);
+  assert.deepEqual(extractTagQueries('what is the rules channel?'), []);
+  assert.deepEqual(extractTagQueries('what is this role about?'), []);
+  assert.deepEqual(extractTagQueries('where are the rules?'), []);
+});
+
+test('resolvePeopleForPrompt finds any member by their display-name tag ("what is CFD")', async () => {
+  const { guild } = makeRoleGuild();
+  const ted = {
+    id: '901',
+    displayName: 'CFD | Ted',
+    user: { username: 'the.real_ted' },
+    roles: { cache: new Map([['r1', { id: 'r1', name: 'Co Founder', position: 90 }]]) },
+  };
+  const hamza = {
+    id: '902',
+    displayName: 'CFD | Hamza',
+    user: { username: 'hamza' },
+    roles: { cache: new Map() },
+  };
+  guild.members = {
+    cache: new Map(),
+    fetch: async () => { throw new Error('Unknown Member'); },
+    search: async ({ query }) =>
+      new Map(
+        query.toLowerCase() === 'cfd'
+          ? [[ted.id, ted], [hamza.id, hamza]]
+          : [],
+      ),
+  };
+  const people = await resolvePeopleForPrompt(guild, { text: 'what is CFD?' });
+  const names = people.map((p) => p.name);
+  assert.deepEqual(names, ['CFD | Ted', 'CFD | Hamza']);
+  assert.deepEqual(people[0].roles, ['Co Founder']);
+  assert.equal(people.some((p) => p.roles.length > 1), false);
 });
