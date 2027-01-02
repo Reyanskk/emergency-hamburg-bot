@@ -17,6 +17,8 @@ let autoReacter = null;
 let gemini = null;
 let serverFaq = '';
 let rest = null;
+// Key server people (Kyro, Rey, Ted) the AI can identify when asked "who is ...?".
+const knownUserIds = config.autoReactions.rules.map((rule) => rule.userId).filter(Boolean);
 
 // Optional FAQ / server facts shown to Gemini. Create data/server-faq.md with
 // your rules summary, application steps, appeal process, etc.
@@ -133,7 +135,7 @@ async function start() {
   // /ai ask and /ai imagine slash commands.
   client.on(Events.InteractionCreate, (interaction) => {
     if (!interaction.isChatInputCommand() || interaction.commandName !== 'ai') return;
-    handleAiCommand(interaction, gemini, { faq: serverFaq }).catch((error) =>
+    handleAiCommand(interaction, gemini, { faq: serverFaq, knownUserIds }).catch((error) =>
       console.warn('AI command handler failed:', error.message || error),
     );
   });
@@ -147,7 +149,7 @@ async function start() {
         .handleMessage(message)
         .catch((error) => console.warn('Auto-reaction handler failed:', error.message || error));
     }
-    handleAiPrefixMessage(message, gemini, { faq: serverFaq }).catch((error) =>
+    handleAiPrefixMessage(message, gemini, { faq: serverFaq, knownUserIds }).catch((error) =>
       console.warn('AI prefix handler failed:', error.message || error),
     );
   });

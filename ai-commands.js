@@ -10,6 +10,8 @@ const CHAT_MAX_SESSIONS = 500;
 const MAX_CHANNELS_IN_CONTEXT = 250;
 const MAX_ROLES_IN_PROFILE = 25;
 const MAX_ROLE_NAME_LENGTH = 60;
+const MAX_KNOWN_MEMBERS = 10;
+const MAX_KNOWN_MEMBER_ROLES = 6;
 const MAX_QUOTED_LENGTH = 1500;
 
 function buildAiCommands() {
@@ -299,7 +301,190 @@ function buildMemberProfile(guild, member) {
   return lines.join('\n');
 }
 
-function buildSystemInstruction(guild, { member = null, faq = '', channel = null } = {}) {
+function normalizePromptMember(guild, member, fallbackId = '') {
+  if (!member) return null;
+  return {
+    id: member.id || fallbackId,
+    name: memberDisplayName(member),
+    username: cleanLine(member.user?.username || '', 40),
+    roles: resolveMemberRoles(guild, member)
+      .slice(0, MAX_KNOWN_MEMBER_ROLES)
+      .map((role) => role.name),
+  };
+}
+
+// Resolves user IDs (the server's founders from the auto-reaction rules, or
+// users mentioned in a question) into compact profile entries for the prompt.
+async function resolveKnownMembers(guild, userIds, { max = MAX_KNOWN_MEMBERS } = {}) {
+  if (!guild || !Array.isArray(userIds) || !userIds.length) return [];
+  const ids = [...new Set(userIds.filter(Boolean))].slice(0, max);
+  const resolved = await Promise.all(
+    ids.map(async (id) => {
+      try {
+        let member = guild.members?.cache?.get?.(id) || null;
+        if (!member && typeof guild.members?.fetch === 'function') {
+          member = await guild.members.fetch(id);
+        }
+        if (!member) return null;
+        return {
+          id: member.id || id,
+          name: memberDisplayName(member),
+          username: cleanLine(member.user?.username || '', 40),
+          roles: resolveMemberRoles(guild, member)
+            .slice(0, MAX_KNOWN_MEMBER_ROLES)
+            .map((role) => role.name),
+        };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return resolved.filter(Boolean);
+}
+
+function extractMentionedUserIds(text) {
+  const ids = [];
+  const pattern = /<@!?(\d+)>/g;
+  let match;
+  while ((match = pattern.exec(String(text ?? '')))) {
+    if (!ids.includes(match[1])) ids.push(match[1]);
+  }
+  return ids;
+}
+
+const GENERIC_PERSON_WORDS = new Set([
+  'you', 'u', 'me', 'i', 'we', 'they', 'he', 'she', 'it', 'this', 'that', 'there', 'here',
+  'everyone', 'someone', 'anyone', 'staff', 'owner', 'owners', 'founder', 'founders',
+  'admin', 'admins', 'administrator', 'moderator', 'moderators', 'mod', 'support',
+  'server', 'discord', 'bot', 'bo', 'the', 'a', 'an', 'our', 'my', 'your', 'his', 'her',
+  'their', 'best', 'top', 'main', 'head', 'lead', 'and', 'or', 'what', 'who', 'where',
+  'when', 'why', 'how', 'is', 'are', 'was', 'were', 'does', 'do', 'did', 'can', 'could',
+  'will', 'would', 'should', 'for', 'from', 'with', 'about', 'that', 'these', 'those',
+  'of', 'in', 'on', 'at', 'to', 'by', 'not', 'no', 'yes', 'tell', 'know', 'there',
+]);
+
+// Pulls candidate member names out of questions like "who is Kyro?" or "who's Ted?".
+function extractPersonQueries(text) {
+  const value = String(text ?? '');
+  const queries = [];
+  const pattern = /\bwho(?:'s|’s|\s+is|\s+are)\s+([^?!.,\n]+)/gi;
+  let match;
+  while ((match = pattern.exec(value))) {
+    const phrase = match[1]
+      .replace(/<@!?\d+>/g, ' ')
+      .split(/\s+and\s+/i)[0]
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60);
+    if (!phrase) continue;
+    const withoutArticle = phrase.replace(/^(?:the|a|an|our|this|that)\s+/i, '').trim();
+    const candidates = [withoutArticle, ...withoutArticle.split(/\s+/)];
+    for (const candidate of candidates) {
+      const cleaned = candidate.replace(/[^\p{L}\p{N}_.\-| ]/gu, '').trim();
+      const lower = cleaned.toLowerCase();
+      if (cleaned.length < 2 || cleaned.length > 60) continue;
+      if (GENERIC_PERSON_WORDS.has(lower)) continue;
+      if (!queries.some((q) => q.toLowerCase() === lower)) queries.push(cleaned);
+    }
+  }
+  return queries.slice(0, 5);
+}
+
+const memberSearchCache = new WeakMap();
+
+async function searchGuildMembers(guild, query) {
+  if (!guild || !query) return [];
+  let cache = memberSearchCache.get(guild);
+  if (!cache) {
+    cache = new Map();
+    memberSearchCache.set(guild, cache);
+  }
+  const cacheKey = query.toLowerCase();
+  const cached = cache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 5 * 60 * 1000) return cached.members;
+
+  const needle = query.toLowerCase();
+  const matches = new Map();
+  if (guild.members?.cache && typeof guild.members.cache.values === 'function') {
+    for (const member of guild.members.cache.values()) {
+      if (!member) continue;
+      const names = [member.displayName, member.nickname, member.user?.globalName, member.user?.username]
+        .filter(Boolean)
+        .map((name) => String(name).toLowerCase());
+      if (names.some((name) => name === needle || name.includes(needle))) {
+        matches.set(member.id, member);
+      }
+    }
+  }
+
+  if (!matches.size) {
+    try {
+      let found = null;
+      if (typeof guild.members?.search === 'function') {
+        found = await guild.members.search({ query, limit: 5 });
+      } else if (typeof guild.members?.fetch === 'function') {
+        found = await guild.members.fetch({ query, limit: 5 });
+      }
+      if (found && typeof found.values === 'function') {
+        for (const member of found.values()) if (member?.id) matches.set(member.id, member);
+      } else if (Array.isArray(found)) {
+        for (const member of found) if (member?.id) matches.set(member.id, member);
+      }
+    } catch {
+      // Member search is best-effort; fall through with whatever we have.
+    }
+  }
+
+  const list = [...matches.values()].slice(0, 5);
+  cache.set(cacheKey, { at: Date.now(), members: list });
+  return list;
+}
+
+// Builds the member list for a question: configured key people + anyone
+// mentioned with <@id> + anyone named after "who is ...?".
+async function resolvePeopleForPrompt(guild, { knownUserIds = [], text = '' } = {}) {
+  if (!guild) return [];
+  const ids = [...new Set([...(knownUserIds || []), ...extractMentionedUserIds(text)])];
+  const people = new Map();
+
+  for (const entry of await resolveKnownMembers(guild, ids, { max: MAX_KNOWN_MEMBERS })) {
+    people.set(entry.id, entry);
+  }
+
+  for (const query of extractPersonQueries(text)) {
+    if (people.size >= MAX_KNOWN_MEMBERS) break;
+    const found = await searchGuildMembers(guild, query);
+    for (const member of found) {
+      if (people.size >= MAX_KNOWN_MEMBERS) break;
+      if (!member?.id || people.has(member.id)) continue;
+      const normalized = normalizePromptMember(guild, member, member.id);
+      if (!normalized) continue;
+      people.set(member.id, normalized);
+    }
+  }
+
+  return [...people.values()];
+}
+
+function buildKnownMembersSection(knownMembers) {
+  const entries = Array.isArray(knownMembers) ? knownMembers.filter(Boolean) : [];
+  if (!entries.length) return '';
+  const lines = entries.map((entry) => {
+    const name = cleanLine(entry.name || entry.displayName || entry.username || '', 60).replace(/"/g, "'");
+    const bits = [];
+    if (name) bits.push(`"${name}"`);
+    if (entry.username) bits.push(`(@${cleanLine(entry.username, 40)})`);
+    const roles = (Array.isArray(entry.roles) ? entry.roles : [])
+      .map((role) => (typeof role === 'string' ? role : role?.name))
+      .filter(Boolean)
+      .slice(0, MAX_KNOWN_MEMBER_ROLES);
+    if (roles.length) bits.push(`— roles: ${roles.join(', ')}`);
+    return `- ${bits.join(' ')}`;
+  });
+  return `\n\nServer members you can identify (use when asked who someone is, e.g. "who is Kyro?"; answer with their name and roles from this list, and say you're not sure if someone is not listed):\n${lines.join('\n')}`;
+}
+
+function buildSystemInstruction(guild, { member = null, faq = '', channel = null, knownMembers = [] } = {}) {
   const guildName = cleanLine(guild?.name, 80) || 'this server';
   const channelContext = buildChannelContext(guild, { member });
   const currentChannel = describeCurrentChannel(channel);
@@ -329,8 +514,9 @@ Server channel list:
 ${channelContext}`
     : 'The server channel list is not available right now. If asked about specific channels, tell the member to check the channel list in Discord.';
 
+  const knownSection = buildKnownMembersSection(knownMembers);
   return `${intro}${currentSection}
-${channelGuidance}${profileSection}${faqSection}
+${channelGuidance}${profileSection}${knownSection}${faqSection}
 
 Answer style (very important):
 - Default to ONE short sentence, ideally under 20 words — or even less (just the channel mention or a short phrase) when that fully answers the question.
@@ -484,7 +670,11 @@ function buildReplyPrompt({ quotedText, extraPrompt = '', isOwnBot = false }) {
     : `Respond to this Discord message:\n"""\n${quote}\n"""`;
 }
 
-async function handleAiCommand(interaction, gemini, { chatStore = defaultChatStore, faq = '' } = {}) {
+async function handleAiCommand(
+  interaction,
+  gemini,
+  { chatStore = defaultChatStore, faq = '', knownUserIds = [] } = {},
+) {
   if (!interaction?.isChatInputCommand?.() || interaction.commandName !== 'ai') return false;
 
   try {
@@ -506,10 +696,15 @@ async function handleAiCommand(interaction, gemini, { chatStore = defaultChatSto
     const prompt = interaction.options.getString('prompt', true);
     const key = chatKey(interaction);
     const history = chatStore.history(key);
+    const knownMembers = await resolvePeopleForPrompt(interaction.guild, {
+      knownUserIds,
+      text: prompt,
+    });
     const systemInstruction = buildSystemInstruction(interaction.guild, {
       member: interaction.member || null,
       faq,
       channel: interaction.channel || null,
+      knownMembers,
     });
     const result = await gemini.ask({ prompt, history, systemInstruction });
     const replyText = result.text || '';
@@ -553,7 +748,11 @@ async function resolveMemberForMessage(message) {
   return null;
 }
 
-async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatStore, faq = '' } = {}) {
+async function handleAiPrefixMessage(
+  message,
+  gemini,
+  { chatStore = defaultChatStore, faq = '', knownUserIds = [] } = {},
+) {
   if (!message || message.author?.bot || message.webhookId) return false;
   const prompt = parseAiPrefix(message.content);
   if (prompt === null) return false;
@@ -616,10 +815,15 @@ async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatS
     });
     const history = chatStore.history(key);
     const member = await resolveMemberForMessage(message);
+    const knownMembers = await resolvePeopleForPrompt(message.guild, {
+      knownUserIds,
+      text: effectivePrompt,
+    });
     const systemInstruction = buildSystemInstruction(message.guild, {
       member,
       faq,
       channel: message.channel || null,
+      knownMembers,
     });
     const result = await gemini.ask({ prompt: effectivePrompt, history, systemInstruction });
     const replyText = result.text || '';
@@ -664,6 +868,12 @@ module.exports = {
   resolveMemberRoles,
   computeChannelAccess,
   buildMemberProfile,
+  resolveKnownMembers,
+  resolvePeopleForPrompt,
+  extractMentionedUserIds,
+  extractPersonQueries,
+  searchGuildMembers,
+  buildKnownMembersSection,
   buildSystemInstruction,
   createChatStore,
   handleAiCommand,

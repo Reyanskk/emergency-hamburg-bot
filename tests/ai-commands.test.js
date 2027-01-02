@@ -13,6 +13,11 @@ const {
   resolveMemberRoles,
   computeChannelAccess,
   buildMemberProfile,
+  resolveKnownMembers,
+  resolvePeopleForPrompt,
+  extractMentionedUserIds,
+  extractPersonQueries,
+  buildKnownMembersSection,
   createChatStore,
   chunkText,
   handleAiCommand,
@@ -986,4 +991,178 @@ test('buildMemberProfile includes the member display name and the prompt defuses
     buildSystemInstruction(unnamed.guild, { member: unnamed.member }),
     /- Name:/,
   );
+});
+
+
+test('resolveKnownMembers builds a known-people section for Kyro, Rey and Ted', async () => {
+  const { guild, member } = makeRoleGuild();
+  member.displayName = 'FND | Rey';
+  member.user = { username: 'reyansktoo' };
+  guild.members = { cache: new Map([['42', member]]) };
+
+  const kyro = {
+    id: '1412818956158242906',
+    displayName: 'FND | Kyro',
+    user: { username: 'almathepro24' },
+    roles: {
+      cache: new Map([
+        ['rk1', { id: 'rk1', name: 'Founder', position: 82 }],
+        ['rk2', { id: 'rk2', name: 'Foundership Team', position: 80 }],
+        ['rk3', { id: 'rk3', name: 'Development Team', position: 70 }],
+      ]),
+    },
+  };
+  guild.members.fetch = async (id) => {
+    if (id === kyro.id) return kyro;
+    throw new Error('Unknown Member');
+  };
+
+  const known = await resolveKnownMembers(guild, ['42', kyro.id, '404'], { max: 10 });
+  assert.deepEqual(
+    known.map((entry) => entry.name),
+    ['FND | Rey', 'FND | Kyro'],
+  );
+  assert.deepEqual(known[1].roles, ['Founder', 'Foundership Team', 'Development Team']);
+  assert.equal(known[1].username, 'almathepro24');
+
+  const section = buildKnownMembersSection(known);
+  assert.match(section, /Server members you can identify/);
+  assert.match(section, /"FND \| Kyro" \(@almathepro24\) — roles: Founder, Foundership Team, Development Team/);
+  assert.match(section, /"FND \| Rey" \(@reyansktoo\)/);
+  assert.equal(buildKnownMembersSection([]), '');
+  assert.deepEqual(await resolveKnownMembers(null, ['42']), []);
+  assert.deepEqual(await resolveKnownMembers(guild, []), []);
+
+  const instruction = buildSystemInstruction(guild, { member, knownMembers: known });
+  assert.match(instruction, /use when asked who someone is, e\.g\. "who is Kyro\?"/);
+  assert.match(instruction, /say you're not sure if someone is not listed/);
+  assert.match(instruction, /"FND \| Kyro" \(@almathepro24\)/);
+});
+
+test('/ai and !ai pass known server people (Kyro) to Gemini', async () => {
+  const { guild, member } = makeRoleGuild();
+  guild.members = { cache: new Map([['42', member]]) };
+  const kyro = {
+    id: '1412818956158242906',
+    displayName: 'FND | Kyro',
+    user: { username: 'almathepro24' },
+    roles: { cache: new Map([['rk1', { id: 'rk1', name: 'Founder', position: 82 }]]) },
+  };
+  guild.members.fetch = async () => kyro;
+  const seen = [];
+  const gemini = {
+    ask: async (input) => {
+      seen.push(input);
+      return { text: 'Kyro is the Founder.' };
+    },
+  };
+  const knownUserIds = ['1412818956158242906'];
+
+  const interaction = makeInteraction({ prompt: 'who is kyro', guild, member });
+  await handleAiCommand(interaction, gemini, { chatStore: createChatStore(), knownUserIds });
+  assert.match(seen[0].systemInstruction, /"FND \| Kyro" \(@almathepro24\) — roles: Founder/);
+
+  const message = makeMessage({ content: '!ai who is kyro', guild, member });
+  await handleAiPrefixMessage(message, gemini, { chatStore: createChatStore(), knownUserIds });
+  assert.match(seen[1].systemInstruction, /"FND \| Kyro" \(@almathepro24\) — roles: Founder/);
+});
+
+
+test('extractMentionedUserIds and extractPersonQueries find whom the member is asking about', () => {
+  assert.deepEqual(extractMentionedUserIds('who is <@1412818956158242906> and <@!1559498225973465102>?'), [
+    '1412818956158242906',
+    '1559498225973465102',
+  ]);
+  assert.deepEqual(extractMentionedUserIds('no mentions here'), []);
+  assert.deepEqual(extractPersonQueries('who is Kyro?'), ['Kyro']);
+  assert.deepEqual(extractPersonQueries("who's ted"), ['ted']);
+  assert.deepEqual(extractPersonQueries('who is FND | Kyro'), ['FND | Kyro', 'FND', 'Kyro']);
+  assert.deepEqual(extractPersonQueries('who is the owner?'), []);
+  assert.deepEqual(extractPersonQueries('who am i?'), []);
+  assert.deepEqual(extractPersonQueries('where are the rules?'), []);
+});
+
+test('resolvePeopleForPrompt looks up any member by name or mention', async () => {
+  const { guild, member, roles } = makeRoleGuild();
+  guild.id = 'g1';
+  const zed = {
+    id: '777',
+    displayName: 'Zed',
+    user: { username: 'zed_user' },
+    roles: { cache: new Map([['r1', roles.get('r1')]]) },
+  };
+  const queried = [];
+  guild.members = {
+    cache: new Map([['42', member]]),
+    fetch: async (id) => {
+      if (id === '888') {
+        return {
+          id: '888',
+          displayName: 'Mentioned Max',
+          user: { username: 'max' },
+          roles: { cache: new Map() },
+        };
+      }
+      throw new Error('Unknown Member');
+    },
+    search: async ({ query }) => {
+      queried.push(query);
+      return new Map(query.toLowerCase() === 'zed' ? [['777', zed]] : []);
+    },
+  };
+
+  const people = await resolvePeopleForPrompt(guild, {
+    knownUserIds: ['42'],
+    text: 'who is zed and what about <@888>?',
+  });
+  const byName = new Map(people.map((p) => [p.name, p]));
+  assert.equal(people.some((p) => p.id === '42'), true);
+  assert.equal(byName.has('Zed'), true);
+  assert.deepEqual(byName.get('Zed').roles, ['Moderator']);
+  assert.equal(byName.has('Mentioned Max'), true);
+  assert.deepEqual(queried, ['zed']);
+
+  // A second identical lookup uses the search cache (no second API search).
+  await resolvePeopleForPrompt(guild, { text: 'who is zed?' });
+  assert.deepEqual(queried, ['zed']);
+
+  // Names with no match simply add nobody, and unknown questions skip search.
+  const none = await resolvePeopleForPrompt(guild, { text: 'who is nobodyhere?' });
+  assert.equal(none.length, 0);
+  assert.equal((await resolvePeopleForPrompt(null, { text: 'who is zed' })).length, 0);
+});
+
+test('/ai and !ai look up whoever the member asks about, not only the configured people', async () => {
+  const { guild, member, roles } = makeRoleGuild();
+  const zed = {
+    id: '777',
+    displayName: 'Zed',
+    user: { username: 'zed_user' },
+    roles: { cache: new Map([['r1', roles.get('r1')]]) },
+  };
+  guild.members = {
+    cache: new Map(),
+    fetch: async () => {
+      throw new Error('Unknown Member');
+    },
+    search: async ({ query }) =>
+      new Map(query.toLowerCase() === 'zed' ? [['777', zed]] : []),
+  };
+  const seen = [];
+  const gemini = {
+    ask: async (input) => {
+      seen.push(input);
+      return { text: 'Zed is a Moderator.' };
+    },
+  };
+
+  await handleAiCommand(makeInteraction({ prompt: 'who is zed?', guild, member }), gemini, {
+    chatStore: createChatStore(),
+  });
+  assert.match(seen[0].systemInstruction, /"Zed" \(@zed_user\) — roles: Moderator/);
+
+  await handleAiPrefixMessage(makeMessage({ content: '!ai who is zed?', guild, member }), gemini, {
+    chatStore: createChatStore(),
+  });
+  assert.match(seen[1].systemInstruction, /"Zed" \(@zed_user\) — roles: Moderator/);
 });
