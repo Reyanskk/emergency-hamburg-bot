@@ -453,7 +453,7 @@
       return;
     }
     setError(sendError, '');
-    if (result.data.bot) document.title = `Server Messenger · ${result.data.bot}`;
+    if (result.data.bot) document.title = `Reaction Roles · ${result.data.bot}`;
     populateChannels(result.data.channels || []);
   }
 
@@ -504,7 +504,7 @@
     }
     setError(sendError, '');
     if (channelsResult.data.bot) {
-      document.title = `Server Messenger · ${channelsResult.data.bot}`;
+      document.title = `Reaction Roles · ${channelsResult.data.bot}`;
     }
     populateChannels(channelsResult.data.channels || []);
   }

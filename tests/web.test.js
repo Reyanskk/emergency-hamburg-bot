@@ -575,7 +575,7 @@ test('static assets are served with security headers and CSP', async () => {
     }
 
     const index = await (await fetch(`${base}/`)).text();
-    assert.equal(index.includes('Server Messenger'), true);
+    assert.equal(index.includes('Reaction Roles'), true);
 
     const missing = await fetch(`${base}/does-not-exist`);
     assert.equal(missing.status, 404);
