@@ -114,7 +114,7 @@ test('createGeminiClient.ask calls generateContent with key header and returns t
   assert.equal(requests.length, 1);
   assert.equal(
     requests[0].url,
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
   );
   assert.equal(requests[0].init.method, 'POST');
   assert.equal(requests[0].init.headers['x-goog-api-key'], 'test-key');

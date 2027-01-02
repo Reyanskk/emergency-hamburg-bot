@@ -4,7 +4,7 @@
 
 A minimal Discord bot for the **TRP | Texas Roleplay** server:
 
-- **AI assistant — `/ai prompt:<question>` and `.ai <question>`** — ask Gemini (default `gemini-2.5-flash`). It knows the server's categories and channels (names, types, topics, `<#id>` mentions) and points members to the right channel. Both forms share a short per-user/per-channel conversation memory (last 8 exchanges, cleared after 2 hours of inactivity). Answers are visible to everyone in the channel.
+- **AI assistant — `/ai prompt:<question>` and `.ai <question>`** — ask Gemini (default `gemini-3.5-flash-lite`). It knows the server's categories and channels (names, types, topics, `<#id>` mentions) and points members to the right channel. Both forms share a short per-user/per-channel conversation memory (last 8 exchanges, cleared after 2 hours of inactivity). Answers are visible to everyone in the channel.
 - **Auto-reaction pings** — saying **kyro** (or pinging user `1412818956158242906`) makes the bot react with the **Kyro** emoji (`1588530179804897395`); saying **rey** (or pinging user `1559498225973465102`) reacts with the **Rey** emoji (`1588529775926841385`); saying **ted** (or pinging user `1576214254418137093`) reacts with the **ted** emoji (`1588538211918155819`). Keywords are whole-word and case-insensitive (so `storey` and `teddy` do not trigger); both `<@id>` and `<@!id>` mentions work, and every matching reaction is added once per message. More rules can be added from the web panel using a user ID or trigger word plus an emoji (ID, mention or name).
 - **Web panel** — a password-protected page hosted by the bot process (e.g. on your free Wispbyte subdomain) to send messages or embeds as the bot to **any** channel in the server, and to manage auto-reaction rules, test messages, and view recent auto-reaction attempts. It only starts when `WEB_PORT` and `WEB_PASSWORD` are set.
 
@@ -32,7 +32,7 @@ If you are deploying fresh, see **[DEPLOY-WISPBYTE.md](DEPLOY-WISPBYTE.md)**.
 - The bot builds a live channel list from the server (categories, channel names, types, topics, `<#id>` mentions) and gives it to Gemini, so questions like “where do I apply?” or “where do I report someone?” get pointed at the right channel with a clickable mention.
 - **Chat memory:** follow-up messages keep context per user and per channel (last 8 exchanges). Memory is kept in RAM for 2 hours after the last message and resets on bot restart.
 - Answers longer than 2000 characters are split across multiple messages. Mentions in AI output are disabled so it cannot ping roles or `@everyone`.
-- **Setup:** set `GEMINI_API_KEY` (from <https://aistudio.google.com/apikey>) in `.env` or Wispbyte Startup variables, then restart. Without a key, `/ai` is not registered and `.ai` replies that AI is not configured. Optional: `GEMINI_MODEL` (default `gemini-2.5-flash`).
+- **Setup:** set `GEMINI_API_KEY` (from <https://aistudio.google.com/apikey>) in `.env` or Wispbyte Startup variables, then restart. Without a key, `/ai` is not registered and `.ai` replies that AI is not configured. Optional: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`).
 - **Errors:** invalid key, quota/rate limits, safety blocks, timeouts and empty responses are reported with short friendly messages.
 
 ---
@@ -99,7 +99,7 @@ No role hierarchy is required for auto reactions or the web panel — only chann
 | `GUILD_ID` | recommended | Server ID for the web panel channel list and clearing slash commands |
 | `DATA_DIR` | optional | Folder for `data/autoreactions.json`; defaults to `./data` |
 | `GEMINI_API_KEY` | optional | Gemini API key (from <https://aistudio.google.com/apikey>); enables `/ai` and `.ai`. `GOOGLE_API_KEY` also works as a fallback |
-| `GEMINI_MODEL` | optional | Gemini model for `/ai` and `.ai`; default `gemini-2.5-flash` |
+| `GEMINI_MODEL` | optional | Gemini model for `/ai` and `.ai`; default `gemini-3.5-flash-lite` |
 | `AUTO_REACT_ENABLED` | optional | Set `false` to turn off automatic reactions for the configured ping targets and keywords (default `true`) |
 | `BOT_STATUS` | optional | Bot status: `online` (default), `idle`, `dnd`, `invisible` |
 | `BOT_ACTIVITY_TYPE` | optional | Presence line type: `Watching` (default), `Playing`, `Listening`, `Competing`, `Streaming` (needs `BOT_ACTIVITY_URL`), `Custom` |

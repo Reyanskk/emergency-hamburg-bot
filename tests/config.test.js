@@ -34,6 +34,6 @@ test('config only exposes auto reactions, presence, Gemini and web panel setting
   assert.equal(typeof config.gemini.apiKey, 'string');
   assert.equal(typeof config.gemini.model, 'string');
   if (!process.env.GEMINI_MODEL) {
-    assert.equal(config.gemini.model, 'gemini-2.5-flash');
+    assert.equal(config.gemini.model, 'gemini-3.5-flash-lite');
   }
 });

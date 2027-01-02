@@ -43,7 +43,7 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
    | `GUILD_ID` | your server ID |
    | `DATA_DIR` | optional — folder for `autoreactions.json`; defaults to `./data` |
    | `GEMINI_API_KEY` | optional — Gemini API key from <https://aistudio.google.com/apikey> (**secret**). Enables `/ai` and `.ai`; without it `/ai` is not registered |
-   | `GEMINI_MODEL` | optional — Gemini model for `/ai` and `.ai`; default `gemini-2.5-flash` |
+   | `GEMINI_MODEL` | optional — Gemini model for `/ai` and `.ai`; default `gemini-3.5-flash-lite` |
    | `AUTO_REACT_ENABLED` | optional — set `false` to turn off automatic reactions (default `true`) |
    | `BOT_STATUS` | optional — bot status: `online` (default), `idle`, `dnd`, `invisible` |
    | `BOT_ACTIVITY_TYPE` | optional — presence line type: `Watching` (default), `Playing`, `Listening`, `Competing`, `Streaming`, `Custom` |
