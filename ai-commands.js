@@ -63,7 +63,30 @@ function channelTypeLabel(type) {
   if (type === ChannelType.GuildStageVoice) return 'stage';
   if (type === ChannelType.GuildForum) return 'forum';
   if (ChannelType.GuildMedia !== undefined && type === ChannelType.GuildMedia) return 'media';
+  if (
+    (ChannelType.PublicThread !== undefined && type === ChannelType.PublicThread) ||
+    (ChannelType.PrivateThread !== undefined && type === ChannelType.PrivateThread) ||
+    (ChannelType.AnnouncementThread !== undefined && type === ChannelType.AnnouncementThread)
+  ) {
+    return 'thread';
+  }
   return 'other';
+}
+
+// Describes the channel where the member is asking right now (including threads).
+function describeCurrentChannel(channel) {
+  if (!channel) return '';
+  const name = cleanLine(channel.name, 80).replace(/"/g, "'");
+  const id = channel.id ? String(channel.id) : '';
+  if (!name && !id) return '';
+  const parts = [];
+  if (name) parts.push(`#${name}`);
+  if (id) parts.push(`<#${id}>`);
+  const type = channelTypeLabel(channel.type);
+  if (type && type !== 'text') parts.push(`(${type})`);
+  const parentName = cleanLine(channel.parent?.name, 80);
+  if (parentName) parts.push(`in category "${parentName}"`);
+  return parts.join(' ');
 }
 
 function memberCanViewChannel(channel, member) {
@@ -261,9 +284,13 @@ function buildMemberProfile(guild, member) {
   return lines.join('\n');
 }
 
-function buildSystemInstruction(guild, { member = null, faq = '' } = {}) {
+function buildSystemInstruction(guild, { member = null, faq = '', channel = null } = {}) {
   const guildName = cleanLine(guild?.name, 80) || 'this server';
   const channelContext = buildChannelContext(guild, { member });
+  const currentChannel = describeCurrentChannel(channel);
+  const currentSection = currentChannel
+    ? `\n\nThe member is asking right now in this channel: ${currentChannel}. If they ask which channel they are in, where they are talking, or which channel this is, answer with that channel's mention (for example <#${channel.id}>).`
+    : '';
   const memberProfile = buildMemberProfile(guild, member);
   const profileSection = memberProfile
     ? `\n\n${memberProfile}
@@ -286,7 +313,7 @@ Server channel list:
 ${channelContext}`
     : 'The server channel list is not available right now. If asked about specific channels, tell the member to check the channel list in Discord.';
 
-  return `${intro}
+  return `${intro}${currentSection}
 ${channelGuidance}${profileSection}${faqSection}
 
 Answer style (very important):
@@ -466,6 +493,7 @@ async function handleAiCommand(interaction, gemini, { chatStore = defaultChatSto
     const systemInstruction = buildSystemInstruction(interaction.guild, {
       member: interaction.member || null,
       faq,
+      channel: interaction.channel || null,
     });
     const result = await gemini.ask({ prompt, history, systemInstruction });
     const replyText = result.text || '';
@@ -575,6 +603,7 @@ async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatS
     const systemInstruction = buildSystemInstruction(message.guild, {
       member,
       faq,
+      channel: message.channel || null,
     });
     const result = await gemini.ask({ prompt: effectivePrompt, history, systemInstruction });
     const replyText = result.text || '';
@@ -614,6 +643,7 @@ module.exports = {
   extractMessageText,
   buildReplyPrompt,
   buildChannelContext,
+  describeCurrentChannel,
   memberCanViewChannel,
   resolveMemberRoles,
   computeChannelAccess,

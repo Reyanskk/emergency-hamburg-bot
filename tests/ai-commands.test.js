@@ -7,6 +7,7 @@ const { ChannelType } = require('discord.js');
 const {
   buildAiCommands,
   buildChannelContext,
+  describeCurrentChannel,
   buildSystemInstruction,
   memberCanViewChannel,
   resolveMemberRoles,
@@ -71,6 +72,7 @@ function makeInteraction({
   channelId = '99',
   userId = '42',
   member = null,
+  channel = null,
 } = {}) {
   const calls = { defer: [], edits: [], followUps: [] };
   return {
@@ -79,6 +81,7 @@ function makeInteraction({
     channelId,
     guild,
     member,
+    channel,
     user: { id: userId },
     isChatInputCommand: () => true,
     options: {
@@ -301,6 +304,7 @@ function makeMessage({
   embeds = [],
   attachments = [],
   member = null,
+  channel = null,
 } = {}) {
   const calls = { replies: [], sends: [], typing: 0 };
   return {
@@ -317,6 +321,10 @@ function makeMessage({
     ...(fetchReference ? { fetchReference } : {}),
     author: { id: userId, bot },
     channel: {
+      id: channelId,
+      name: 'general-chat',
+      type: ChannelType.GuildText,
+      ...(channel || {}),
       sendTyping: async () => {
         calls.typing += 1;
       },
@@ -727,17 +735,29 @@ test('/ai and !ai pass the member and FAQ to Gemini and only list viewable chann
   };
   const faq = 'Server Start-Up happens on weekends.';
 
-  const interaction = makeInteraction({ prompt: 'when is SSU?', guild, member });
+  const interaction = makeInteraction({
+    prompt: 'when is SSU?',
+    guild,
+    member,
+    channel: { id: '201', name: 'general-chat', type: ChannelType.GuildText },
+  });
   await handleAiCommand(interaction, gemini, { chatStore: createChatStore(), faq });
   assert.match(seen[0].systemInstruction, /Server Start-Up happens on weekends\./);
   assert.doesNotMatch(seen[0].systemInstruction, /<#102>/);
   assert.match(seen[0].systemInstruction, /<#101>/);
+  assert.match(seen[0].systemInstruction, /asking right now in this channel: #general-chat <#201>/);
 
-  const message = makeMessage({ content: '!ai and where is support?', guild, member });
+  const message = makeMessage({
+    content: '!ai and where is support?',
+    guild,
+    member,
+    channel: { id: '201', name: 'general-chat', type: ChannelType.GuildText },
+  });
   await handleAiPrefixMessage(message, gemini, { chatStore: createChatStore(), faq });
   assert.match(seen[1].systemInstruction, /Server Start-Up happens on weekends\./);
   assert.doesNotMatch(seen[1].systemInstruction, /<#102>/);
   assert.match(seen[1].systemInstruction, /<#202>/);
+  assert.match(seen[1].systemInstruction, /asking right now in this channel: #general-chat <#201>/);
 });
 
 
@@ -909,4 +929,33 @@ test('/ai and !ai send the member roles to Gemini, with a member cache fallback 
   });
   assert.match(seen[3].systemInstruction, /Likely a regular member/);
   assert.doesNotMatch(seen[3].systemInstruction, /<#102>/);
+});
+
+
+test('describeCurrentChannel and buildSystemInstruction include the current channel and threads', () => {
+  const text = describeCurrentChannel({
+    id: '201',
+    name: 'general-chat',
+    type: ChannelType.GuildText,
+    parent: { name: '💬 community' },
+  });
+  assert.equal(text, '#general-chat <#201> in category "💬 community"');
+
+  const thread = describeCurrentChannel({
+    id: '55',
+    name: 'help-thread',
+    type: ChannelType.PublicThread,
+    parent: { name: 'support' },
+  });
+  assert.equal(thread, '#help-thread <#55> (thread) in category "support"');
+  assert.equal(describeCurrentChannel(null), '');
+
+  const instruction = buildSystemInstruction(makeGuild(), {
+    channel: { id: '201', name: 'general-chat', type: ChannelType.GuildText },
+  });
+  assert.match(instruction, /The member is asking right now in this channel: #general-chat <#201>/);
+  assert.match(instruction, /answer with that channel's mention/);
+
+  // Without a current channel there is no "right now" section.
+  assert.doesNotMatch(buildSystemInstruction(makeGuild()), /asking right now/);
 });
