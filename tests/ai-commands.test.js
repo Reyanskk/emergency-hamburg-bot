@@ -139,7 +139,9 @@ test('buildSystemInstruction includes server name and channel list guidance', ()
   assert.match(instruction, /TRP \| Texas Roleplay/);
   assert.match(instruction, /<#101>/);
   assert.match(instruction, /never invent/i);
+  assert.match(instruction, /channel's real name/i);
   assert.match(instruction, /@everyone/);
+  assert.match(instruction, /ONE short sentence/);
 
   const fallback = buildSystemInstruction(null);
   assert.match(fallback, /not available right now/i);
@@ -693,7 +695,9 @@ test('buildSystemInstruction adds the server FAQ when present', () => {
   });
   assert.match(withFaq, /Server FAQ \/ facts/);
   assert.match(withFaq, /Rule 4: No VDM\.\nApply for staff in #application\./);
-  assert.match(withFaq, /Keep answers concise/);
+  assert.match(withFaq, /Answer style \(very important\)/);
+  assert.match(withFaq, /ONE short sentence/);
+  assert.match(withFaq, /Never use @everyone or @here mentions/);
 
   const withoutFaq = buildSystemInstruction(makeGuild(), { faq: '   ' });
   assert.doesNotMatch(withoutFaq, /Server FAQ/);

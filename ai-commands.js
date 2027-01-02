@@ -289,7 +289,11 @@ ${channelContext}`
   return `${intro}
 ${channelGuidance}${profileSection}${faqSection}
 
-Keep answers concise, friendly and useful. Format for Discord: short paragraphs or bullet points, no markdown tables. Never use @everyone or @here mentions.`;
+Answer style (very important):
+- Default to ONE short sentence, ideally under 20 words — or even less (just the channel mention or a short phrase) when that fully answers the question.
+- Add a second short sentence only when the member clearly needs steps or more than one option. Never write long paragraphs, bullet lists or markdown tables unless the member explicitly asks for more detail.
+- Be direct and friendly: no filler, no repeating the question, no sign-off.
+- Never use @everyone or @here mentions.`;
 }
 
 function createChatStore({
