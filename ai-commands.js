@@ -378,13 +378,14 @@ const GENERIC_PERSON_WORDS = new Set([
   'role', 'roles', 'tag', 'tags', 'prefix', 'prefixes', 'team', 'teams', 'group', 'groups',
   'mean', 'means', 'meaning', 'stand', 'stands', 'standfor', 'call', 'called', 'name',
   'names', 'member', 'members', 'person', 'people', 'rank', 'ranks', 'title', 'titles',
+  'has', 'have', 'had', 'rule', 'rules', 'channel', 'channels', 'list', 'show', 'give', 'me',
 ]);
 
 // Pulls candidate member names out of questions like "who is Kyro?" or "who's Ted?".
 function extractPersonQueries(text) {
   const value = String(text ?? '');
   const queries = [];
-  const pattern = /\bwho(?:'s|’s|\s+is|\s+are)\s+([^?!.,\n]+)/gi;
+  const pattern = /\bwho(?:'s|’s|\s+is|\s+are|\s+has|\s+have)\s+([^?!.,\n]+)/gi;
   let match;
   while ((match = pattern.exec(value))) {
     const phrase = match[1]
@@ -412,20 +413,30 @@ function extractPersonQueries(text) {
 function extractTagQueries(text) {
   const value = String(text ?? '');
   const queries = [];
-  const pattern = /\bwhat(?:'s|’s|\s+is|\s+are|\s+does|\s+do)\s+([^?!.,\n]+)/gi;
-  let match;
-  while ((match = pattern.exec(value))) {
-    const phrase = match[1].replace(/<@!?\d+>/g, ' ').trim();
-    if (!phrase) continue;
-    const asksMeaning = /\b(?:stand\s+for|stands\s+for|standfor|mean|means|meaning|refer|refers|about)\b/i.test(phrase);
-    for (const rawToken of phrase.split(/\s+/)) {
-      const token = rawToken.replace(/[^\p{L}\p{N}]/gu, '');
-      if (token.length < 2 || token.length > 20) continue;
-      const isCapsTag = token.length <= 6 && token === token.toUpperCase() && /[A-Z]/.test(token);
-      if (!isCapsTag && !asksMeaning) continue;
-      const lower = token.toLowerCase();
-      if (GENERIC_PERSON_WORDS.has(lower)) continue;
-      if (!queries.some((q) => q.toLowerCase() === lower)) queries.push(token);
+  const patterns = [
+    { pattern: /\bwhat(?:'s|’s|\s+is|\s+are|\s+does|\s+do)\s+([^?!.,\n]+)/gi, members: false },
+    {
+      pattern: /\bwho(?:'s|’s|\s+is|\s+are|\s+has|have|\s+is\s+in|\s+are\s+in)\s+([^?!.,\n]+)/gi,
+      members: true,
+    },
+  ];
+  for (const { pattern, members } of patterns) {
+    let match;
+    while ((match = pattern.exec(value))) {
+      const phrase = match[1].replace(/<@!?\d+>/g, ' ').trim();
+      if (!phrase) continue;
+      const asksMeaning =
+        members ||
+        /\b(?:stand\s+for|stands\s+for|standfor|mean|means|meaning|refer|refers|about)\b/i.test(phrase);
+      for (const rawToken of phrase.split(/\s+/)) {
+        const token = rawToken.replace(/[^\p{L}\p{N}]/gu, '');
+        if (token.length < 2 || token.length > 20) continue;
+        const isCapsTag = token.length <= 6 && token === token.toUpperCase() && /[A-Z]/.test(token);
+        if (!isCapsTag && !asksMeaning) continue;
+        const lower = token.toLowerCase();
+        if (GENERIC_PERSON_WORDS.has(lower)) continue;
+        if (!queries.some((q) => q.toLowerCase() === lower)) queries.push(token);
+      }
     }
   }
   return queries.slice(0, 5);
@@ -537,7 +548,7 @@ function buildKnownMembersSection(knownMembers) {
     if (topRole) bits.push(`— top role: ${topRole}`);
     return `- ${bits.join(' ')}`;
   });
-  return `\n\nServer members you can identify. Follow these rules exactly, and use ONLY the data in the list below (the examples use placeholders, not real answers):\n- "who is NAME?" / "who's NAME?": reply in ONE short sentence with that person's display name (or plain first name) and ONLY their top role from the list, in the form "<Name> is the <top role>." Answer about NAME — never reply "You are ...". Do NOT mention their tag/prefix and do NOT explain what the tag means.\n- "who am I?": reply "<Name>, the <top role>." using the member profile, never listing other roles.\n- Tag questions ONLY ("what is TAG?", "what does TAG mean/stand for?"): explain the tag using the matching member's top role and display name, in the form "<TAG> is the tag for <top role> (<display name>)." Do this only when the question explicitly asks what the tag is or means.\n- Never just repeat a display name back, never list more than the one top role, and never invent tags or roles that are not in the list.\n- Never write Discord mentions like <@...>, <@!...> or user IDs, and never invent them — plain names only.\n- If nobody in the list matches, say you're not sure.\n${lines.join('\n')}`;
+  return `\n\nServer members you can identify. Follow these rules exactly, and use ONLY the data in the list below (the examples use placeholders, not real answers):\n- "who is NAME?" / "who's NAME?": reply in ONE short sentence with that person's display name (or plain first name) and ONLY their top role from the list, in the form "<Name> is the <top role>." Answer about NAME — never reply "You are ...". Do NOT mention their tag/prefix and do NOT explain what the tag means.\n- "who am I?": reply "<Name>, the <top role>." using the member profile, never listing other roles.\n- Tag questions ONLY ("what is TAG?", "what does TAG mean/stand for?"): explain the tag using the matching member's top role and display name, in the form "<TAG> is the tag for <top role> (<display name>)." Do this only when the question explicitly asks what the tag is or means.\n- "who has TAG?" / "who is in TAG?": list the display names of the members in the list whose tag matches, in the form "Members with TAG: <display name>, <display name>." — do NOT explain the tag or answer with the what-is-tag sentence.\n- Never just repeat a display name back, never list more than the one top role, and never invent tags or roles that are not in the list.\n- Never write Discord mentions like <@...>, <@!...> or user IDs, and never invent them — plain names only.\n- If nobody in the list matches, say you're not sure.\n${lines.join('\n')}`;
 }
 
 function buildSystemInstruction(guild, { member = null, faq = '', channel = null, knownMembers = [] } = {}) {

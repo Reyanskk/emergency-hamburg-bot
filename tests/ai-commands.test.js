@@ -1040,6 +1040,9 @@ test('resolveKnownMembers builds a known-people section for Kyro, Rey and Ted', 
   assert.match(section, /what is TAG\?/);
   assert.match(section, /<TAG> is the tag for <top role> \(<display name>\)\./);
   assert.match(section, /Do this only when the question explicitly asks what the tag is or means/);
+  assert.match(section, /who has TAG\?/);
+  assert.match(section, /Members with TAG: <display name>, <display name>\./);
+  assert.match(section, /do NOT explain the tag or answer with the what-is-tag sentence/);
   assert.doesNotMatch(section, /CFD is the tag for Co Founder/);
   assert.doesNotMatch(section, /SV is the tag for Supervisor/);
   assert.doesNotMatch(section, /Kyro is the Founder/);
@@ -1093,6 +1096,8 @@ test('extractMentionedUserIds and extractPersonQueries find whom the member is a
   ]);
   assert.deepEqual(extractMentionedUserIds('no mentions here'), []);
   assert.deepEqual(extractPersonQueries('who is Kyro?'), ['Kyro']);
+  assert.deepEqual(extractPersonQueries('who has CFD'), ['CFD']);
+  assert.equal(extractPersonQueries('who has the CFD tag?').includes('CFD'), true);
   assert.deepEqual(extractPersonQueries("who's ted"), ['ted']);
   assert.deepEqual(extractPersonQueries('who is FND | Kyro'), ['FND | Kyro', 'FND', 'Kyro']);
   assert.deepEqual(extractPersonQueries('who is the owner?'), []);
@@ -1222,6 +1227,10 @@ test('extractTagQueries resolves team tags like CFD, FND and SV', () => {
   assert.deepEqual(extractTagQueries('what is the rules channel?'), []);
   assert.deepEqual(extractTagQueries('what is this role about?'), []);
   assert.deepEqual(extractTagQueries('where are the rules?'), []);
+  assert.deepEqual(extractTagQueries('who has CFD'), ['CFD']);
+  assert.deepEqual(extractTagQueries('who has the cfd tag?'), ['cfd']);
+  assert.deepEqual(extractTagQueries('who is in SV?'), ['SV']);
+  assert.deepEqual(extractTagQueries('who has the rules role?'), []);
 });
 
 test('resolvePeopleForPrompt finds any member by their display-name tag ("what is CFD")', async () => {
@@ -1266,4 +1275,26 @@ test('sanitizeAiReply strips invented user mentions and keeps plain names', () =
   assert.equal(knownMemberTag('FND | Kyro'), 'FND');
   assert.equal(knownMemberTag('CFD | Ted'), 'CFD');
   assert.equal(knownMemberTag('Enola19912'), '');
+});
+
+
+test('who-has questions resolve the tag members through resolvePeopleForPrompt', async () => {
+  const { guild } = makeRoleGuild();
+  const ted = {
+    id: '901',
+    displayName: 'CFD | Ted',
+    user: { username: 'the.real_ted' },
+    roles: { cache: new Map([['r1', { id: 'r1', name: 'Co Founder', position: 90 }]]) },
+  };
+  guild.members = {
+    cache: new Map(),
+    fetch: async () => { throw new Error('Unknown Member'); },
+    search: async ({ query }) =>
+      new Map(query.toLowerCase() === 'cfd' ? [[ted.id, ted]] : []),
+  };
+  const people = await resolvePeopleForPrompt(guild, { text: 'who has CFD' });
+  assert.deepEqual(people.map((p) => p.name), ['CFD | Ted']);
+  const section = buildKnownMembersSection(people);
+  assert.match(section, /who has TAG\?/);
+  assert.match(section, /"CFD \| Ted" \(tag: CFD\) — top role: Co Founder/);
 });
