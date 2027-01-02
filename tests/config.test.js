@@ -5,14 +5,16 @@ const assert = require('node:assert/strict');
 
 const config = require('../config');
 
-test('config only exposes auto reactions, presence, Gemini and web panel settings', () => {
-  for (const key of ['token', 'guildId', 'dataDir', 'presence', 'autoReactions', 'gemini', 'web']) {
+test('config exposes auto reactions, presence, Gemini, web panel and infraction settings', () => {
+  for (const key of ['token', 'guildId', 'dataDir', 'presence', 'autoReactions', 'gemini', 'web', 'infractions']) {
     assert.ok(key in config, `missing config.${key}`);
   }
+  assert.ok(Array.isArray(config.infractions.roleIds));
+  assert.ok(config.infractions.managerRoleNames.includes('Founder'));
+  assert.ok(config.infractions.managerRoleNames.includes('High Rank'));
   for (const key of [
     'tiers',
     'rankChain',
-    'infractions',
     'channels',
     'applications',
     'ssu',

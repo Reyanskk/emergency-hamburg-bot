@@ -15,6 +15,13 @@ function envId(name, fallback = '') {
   return /^\d+$/.test(value) ? value : '';
 }
 
+function envList(name) {
+  return envText(name)
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
 function envBool(name, fallback = false) {
   const value = envText(name).toLowerCase();
   if (!value) return fallback;
@@ -88,6 +95,30 @@ const config = {
   gemini: {
     apiKey: envText('GEMINI_API_KEY') || envText('GOOGLE_API_KEY'),
     model: normalizeModelName(envText('GEMINI_MODEL', DEFAULT_MODEL)),
+  },
+
+  // Staff infractions (/infract): Warning 1 → Strike 3. Roles are found by
+  // name automatically (case/spaces/punctuation/emoji ignored, plus short
+  // forms like "Warn 1" or "W1"). INFRACTION_ROLE_IDS can pin role IDs in
+  // ladder order (Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3)
+  // for renamed or custom roles. INFRACT_MANAGER_ROLES adds extra role names
+  // allowed to run /infract besides Manage Roles / Ownership / High Rank.
+  infractions: {
+    roleIds: envList('INFRACTION_ROLE_IDS'),
+    managerRoleNames: [
+      'Founder',
+      'Co Founder',
+      'Ownership Team',
+      'Owner',
+      'Co Owner',
+      "Owner's Assistant",
+      'High Rank',
+      'Head Of Staff',
+      'Manager',
+      'Senior Supervisor',
+      'Supervisor',
+      ...envList('INFRACT_MANAGER_ROLES'),
+    ],
   },
 
   web,

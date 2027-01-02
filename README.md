@@ -1,9 +1,10 @@
 # 🚨 TRP | Texas Roleplay — Auto-Reaction Ping Bot & Web Panel
 
-> **Rank/staff features were removed.** The bot runs **auto-reaction pings**, the **Gemini `/ai` + `!ai` assistant**, and the **web panel**. Old leftover slash commands are cleared on startup and replaced with `/ai`.
+> **Rank/staff features were removed except `/infract`.** The bot runs **auto-reaction pings**, the **Gemini `/ai` + `!ai` assistant**, the **staff infraction command `/infract`**, and the **web panel**. Old leftover slash commands are cleared on startup and replaced with `/ai` and `/infract`.
 
 A minimal Discord bot for the **TRP | Texas Roleplay** server:
 
+- **Staff infractions — `/infract user [type] [reason]`** — gives the member the next infraction role in the ladder **Warning 1 → Warning 2 → Warning 3 → Strike 1 → Strike 2 → Strike 3** (all red), or the chosen `type`. Each member keeps exactly one infraction role; the previous one is swapped for the next. Replies privately to the staff member and never changes rank/division roles. It finds the server's infraction roles by name automatically (including variants like `Warn 1`, `W1`, `Strike-2`), or by explicit IDs via `INFRACTION_ROLE_IDS`.
 - **AI assistant — `/ai prompt:<question>` and `!ai <question>`** — ask Gemini (default `gemini-3.5-flash-lite`). It knows the server's categories and channels (names, types, topics, `<#id>` mentions) and points members to the right channel. Both forms share a short per-user/per-channel conversation memory (last 8 exchanges, cleared after 2 hours of inactivity). Answers are visible to everyone in the channel.
 - **Auto-reaction pings** — saying **kyro** (or pinging user `1412818956158242906`) makes the bot react with the **Kyro** emoji (`1588530179804897395`); saying **rey** (or pinging user `1559498225973465102`) reacts with the **Rey** emoji (`1588529775926841385`); saying **ted** (or pinging user `1576214254418137093`) reacts with the **ted** emoji (`1588538211918155819`). Keywords are whole-word and case-insensitive (so `storey` and `teddy` do not trigger); both `<@id>` and `<@!id>` mentions work, and every matching reaction is added once per message. More rules can be added from the web panel using a user ID or trigger word plus an emoji (ID, mention or name).
 - **Web panel** — a password-protected page hosted by the bot process (e.g. on your free Wispbyte subdomain) to send messages or embeds as the bot to **any** channel in the server, and to manage auto-reaction rules, test messages, view recent auto-reaction attempts, and **change the Gemini model** used by `/ai` and `!ai`. It only starts when `WEB_PORT` and `WEB_PASSWORD` are set.
@@ -57,15 +58,38 @@ An **optional** mini website served by the same bot process. Open it in a browse
 
 ---
 
+## Staff infractions (`/infract`)
+
+The old rank/promotion system is gone, but the infraction ladder is back as its own command.
+
+| Step | Role | Colour |
+| --- | --- | --- |
+| 1 | Warning 1 | `#DC2626` (red) |
+| 2 | Warning 2 | `#DC2626` (red) |
+| 3 | Warning 3 | `#DC2626` (red) |
+| 4 | Strike 1 | `#DC2626` (red) |
+| 5 | Strike 2 | `#DC2626` (red) |
+| 6 | Strike 3 | `#DC2626` (red) |
+
+- **`/infract user:<member> [type] [reason]`** — applies the **next** infraction in the ladder by default, or the selected `type` (e.g. `Strike 2`). A member keeps exactly **one** infraction role; any other ladder role they hold is removed. Strike 3 is the top — running `/infract` without `type` on a member who already has Strike 3 tells you they are maxed out. Picking an earlier `type` explicitly lowers/replaces the current one.
+- The reply is **private** to the staff member who ran it (and the reason is written to the Discord audit log). `/infract` does **not** post in `#infractions` or change any rank/division role.
+- **Role matching:** the six roles are discovered from the server automatically. Matching ignores case, spaces, emoji and punctuation, and accepts short forms: `Warning 1` / `Warn 1` / `W1`, `Strike 2` / `Strike-2` / `ST 2` / `S2`, and so on. Existing red `Warning 1 … Strike 3` roles work with no setup. If your roles are named differently, set **`INFRACTION_ROLE_IDS`** to six comma-separated role IDs in ladder order (Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3) — IDs win over names.
+- **Who can use it:** the server owner, anyone with **Manage Roles**, or members holding an **Ownership** / **High Rank** role (`Founder`, `Co Founder`, `Ownership Team`, `Owner`, `Co Owner`, `Owner's Assistant`, `High Rank`, `Head Of Staff`, `Manager`, `Senior Supervisor`, `Supervisor`). Add extra allowed role names with **`INFRACT_MANAGER_ROLES`** (comma-separated).
+- **Hierarchy rules:** the staff member must outrank the target and the infraction role, and the bot must have **Manage Roles** with its top role above the target and above every infraction role. The bot cannot infract itself, the server owner, or a member ranked at or above the bot. If the bot's role is too low, move its bot role (e.g. `TRP | Bots`) above the `Warning 1 … Strike 3` roles in **Server Settings → Roles**.
+- The console prints which infraction roles were detected at startup, for example `Infraction roles: Warning 1 (=Warning 1), …` or lists any missing ones.
+
+---
+
 ## Commands
 
 | Command | Description |
 | --- | --- |
+| `/infract user:<member> [type] [reason]` | Give the next infraction role (or the chosen type); private reply to staff |
 | `/ai prompt:<question>` | Ask Gemini; knows the server's channels; public reply visible to everyone |
 | `!ai <question>` | Same as `/ai` as a text command; public channel reply |
 | Reply to a message with `!ai` | Answers the replied-to message; reply to the bot's answer to continue the chat |
 
-No other slash commands exist. Leftover commands from older versions are cleared on startup. Without `GEMINI_API_KEY`, `/ai` is not registered and only auto reactions + the web panel run.
+No other slash commands exist. Leftover commands from older versions are cleared on startup. `/infract` is always registered; without `GEMINI_API_KEY`, `/ai` is not registered and `!ai` says the AI is not configured.
 
 ---
 
@@ -80,13 +104,13 @@ No other slash commands exist. Leftover commands from older versions are cleared
 5. Invite the bot with this URL (replace `YOUR_APPLICATION_ID`):
 
    ```
-   https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&permissions=85056&integration_type=0&scope=bot%20applications.commands
+   https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&permissions=268520512&integration_type=0&scope=bot%20applications.commands
    ```
 
-   `85056` grants: View Channels, Send Messages, Embed Links, Read Message History, Add Reactions.
+   `268520512` grants: View Channels, Send Messages, Embed Links, Read Message History, Add Reactions, and Manage Roles (needed for `/infract`). If you use the old `85056` invite link, `/infract` still works in the server when the bot's role already has **Manage Roles**.
 6. Put `DISCORD_TOKEN` and `GUILD_ID` into the bot's environment (`.env` locally, or **Startup** variables on Wispbyte), then start/restart the bot.
 
-No role hierarchy is required for auto reactions or the web panel — only channel permissions for reading messages/reacting and sending panel messages.
+No role hierarchy is required for auto reactions or the web panel — only channel permissions for reading messages/reacting and sending panel messages. For `/infract`, the bot needs **Manage Roles** and its bot role must sit above the `Warning 1 … Strike 3` roles and above the members it infracts.
 
 ---
 
@@ -108,6 +132,8 @@ No role hierarchy is required for auto reactions or the web panel — only chann
 | `DATA_DIR` | optional | Folder for `data/autoreactions.json`; defaults to `./data` |
 | `GEMINI_API_KEY` | optional | Gemini API key (from <https://aistudio.google.com/apikey>); enables `/ai` and `!ai`. `GOOGLE_API_KEY` also works as a fallback |
 | `GEMINI_MODEL` | optional | Default Gemini model for `/ai` and `!ai`; default `gemini-3.5-flash-lite`. Can be overridden live from the web panel (**AI model** section, saved in `data/settings.json`) |
+| `INFRACTION_ROLE_IDS` | optional | Six comma-separated role IDs in ladder order (Warning 1, Warning 2, Warning 3, Strike 1, Strike 2, Strike 3). Overrides name matching for `/infract`; roles are auto-detected by name when empty |
+| `INFRACT_MANAGER_ROLES` | optional | Extra comma-separated role names (besides Founder/Co Founder/Ownership/High Rank/Manage Roles) allowed to run `/infract` |
 | `AUTO_REACT_ENABLED` | optional | Set `false` to turn off automatic reactions for the configured ping targets and keywords (default `true`) |
 | `BOT_STATUS` | optional | Bot status: `online` (default), `idle`, `dnd`, `invisible` |
 | `BOT_ACTIVITY_TYPE` | optional | Presence line type: `Watching` (default), `Playing`, `Listening`, `Competing`, `Streaming` (needs `BOT_ACTIVITY_URL`), `Custom` |
@@ -137,14 +163,15 @@ npm test
 
 | File | Purpose |
 | --- | --- |
-| `index.js` | Bot startup, `/ai` command registration, `!ai` + auto-reaction message handlers, web panel startup |
-| `config.js` | Environment config (token, guild, presence, auto-reaction rules, Gemini, web panel) |
+| `index.js` | Bot startup, `/ai` + `/infract` command registration, `!ai` + auto-reaction message handlers, web panel startup |
+| `config.js` | Environment config (token, guild, presence, auto-reaction rules, Gemini, web panel, infractions) |
 | `gemini.js` | Gemini API client (generateContent, live model switching, model listing, errors, response parsing) |
 | `ai-commands.js` | `/ai` slash command, `!ai` text command, permission-filtered channel context, member role profile, FAQ prompt, chat memory |
+| `infractions.js` | `/infract` command, infraction ladder, flexible role matching (`INFRACTION_ROLE_IDS`), permission and hierarchy checks |
 | `server-faq.example.md` | Template for `data/server-faq.md` (server FAQ / facts for the AI) |
 | `autoreact.js` | Auto-reaction rule matching, emoji resolution, activity log and `data/autoreactions.json` |
 | `web.js` | Password-protected web panel server (send messages/embeds, auto-reaction API, AI model settings API) |
 | `public/` | Web panel HTML, CSS and JavaScript |
 | `presence.js` | Bot status/activity payload builder |
 | `store.js` | JSON file helpers (auto-reaction rules, `data/settings.json`) |
-| `tests/` | `node --test` unit tests for auto reactions, web panel, presence, Gemini client, AI commands and config |
+| `tests/` | `node --test` unit tests for auto reactions, web panel, presence, Gemini client, AI commands, infractions and config |
