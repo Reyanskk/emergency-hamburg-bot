@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { ChannelType, MessageFlags } = require('discord.js');
+const { ChannelType } = require('discord.js');
 
 const {
   buildAiCommands,
@@ -13,6 +13,7 @@ const {
   handleAiCommand,
   handleAiPrefixMessage,
   parseAiPrefix,
+  extractMessageText,
 } = require('../ai-commands');
 const { GeminiError } = require('../gemini');
 
@@ -178,7 +179,7 @@ test('chunkText splits long replies on boundaries', () => {
   assert.deepEqual(chunkText('   '), []);
 });
 
-test('handleAiCommand sends the prompt with channel context and remains private', async () => {
+test('handleAiCommand sends the prompt with channel context as a public reply', async () => {
   const calls = [];
   const gemini = {
     ask: async (input) => {
@@ -189,7 +190,7 @@ test('handleAiCommand sends the prompt with channel context and remains private'
   const interaction = makeInteraction({ prompt: 'where do I get support?' });
   const handled = await handleAiCommand(interaction, gemini, { chatStore: createChatStore() });
   assert.equal(handled, true);
-  assert.equal(interaction.calls.defer[0].flags, MessageFlags.Ephemeral);
+  assert.deepEqual(interaction.calls.defer[0], {});
   assert.equal(calls.length, 1);
   assert.equal(calls[0].prompt, 'where do I get support?');
   assert.match(calls[0].systemInstruction, /<#202>/);
@@ -231,7 +232,7 @@ test('/ai remembers the conversation per user and channel', async () => {
   assert.deepEqual(seen[3].history, []);
 });
 
-test('/ai splits long answers into private follow-ups', async () => {
+test('/ai splits long answers into public follow-ups', async () => {
   const longText = `${'word '.repeat(500)}\n${'more '.repeat(500)}`;
   const gemini = { ask: async () => ({ text: longText }) };
   const interaction = makeInteraction({ prompt: 'long' });
@@ -239,7 +240,7 @@ test('/ai splits long answers into private follow-ups', async () => {
   assert.equal(interaction.calls.edits.length, 1);
   assert.equal(interaction.calls.followUps.length > 0, true);
   for (const followUp of interaction.calls.followUps) {
-    assert.equal(followUp.flags, MessageFlags.Ephemeral);
+    assert.equal(followUp.flags, undefined);
     assert.deepEqual(followUp.allowedMentions, { parse: [] });
   }
 });
@@ -282,6 +283,11 @@ function makeMessage({
   channelId = '99',
   userId = '42',
   bot = false,
+  reference = null,
+  fetchReference = null,
+  client = null,
+  embeds = [],
+  attachments = [],
 } = {}) {
   const calls = { replies: [], sends: [], typing: 0 };
   return {
@@ -290,6 +296,11 @@ function makeMessage({
     guildId,
     channelId,
     webhookId: null,
+    reference,
+    embeds,
+    attachments,
+    client,
+    ...(fetchReference ? { fetchReference } : {}),
     author: { id: userId, bot },
     channel: {
       sendTyping: async () => {
@@ -409,4 +420,203 @@ test('.ai splits long answers, reports errors and handles missing configuration'
   const missing = makeMessage({ content: '.ai hi' });
   await handleAiPrefixMessage(missing, null, { chatStore: store });
   assert.match(missing.calls.replies[0].content, /GEMINI_API_KEY/);
+});
+
+test('extractMessageText reads content, embeds and attachment descriptions', () => {
+  assert.equal(extractMessageText(null), '');
+  assert.equal(
+    extractMessageText({
+      content: 'Hello',
+      embeds: [
+        {
+          title: 'Rules',
+          description: 'Be nice',
+          fields: [{ name: 'Rule 1', value: 'No spam' }],
+          footer: { text: 'Staff' },
+        },
+      ],
+      attachments: [{ description: 'A cat picture' }],
+    }),
+    'Hello\nRules\nBe nice\nRule 1: No spam\nStaff\nA cat picture',
+  );
+});
+
+const BOT_CLIENT = { user: { id: 'bot-1' } };
+
+test('replying to a message with just .ai uses the replied message as the prompt', async () => {
+  const store = createChatStore();
+  const seen = [];
+  const gemini = {
+    ask: async (input) => {
+      seen.push(input);
+      return { text: 'Here is how to apply.' };
+    },
+  };
+  const original = {
+    id: 'orig',
+    content: 'How do I apply for staff?',
+    embeds: [],
+    attachments: [],
+    author: { id: '7', bot: false },
+  };
+  const reply = makeMessage({
+    content: '.ai',
+    reference: { messageId: 'orig' },
+    fetchReference: async () => original,
+    client: BOT_CLIENT,
+  });
+  assert.equal(await handleAiPrefixMessage(reply, gemini, { chatStore: store }), true);
+  assert.match(seen[0].prompt, /Respond to this Discord message/);
+  assert.match(seen[0].prompt, /How do I apply for staff\?/);
+  assert.match(seen[0].systemInstruction, /<#101>/);
+  assert.equal(reply.calls.replies[0].content, 'Here is how to apply.');
+  assert.equal(reply.calls.typing, 1);
+  // The combined prompt is saved in chat history.
+  const next = makeMessage({ content: '.ai and what next?' });
+  await handleAiPrefixMessage(next, gemini, { chatStore: store });
+  assert.match(seen[1].history[0].text, /How do I apply for staff\?/);
+});
+
+test('replying with .ai and extra text includes both the quoted message and the request', async () => {
+  const seen = [];
+  const gemini = {
+    ask: async (input) => {
+      seen.push(input);
+      return { text: 'Simple explanation' };
+    },
+  };
+  const original = {
+    id: 'orig',
+    content: 'Rule 4: No VDM.',
+    embeds: [],
+    attachments: [],
+    author: { id: '7', bot: false },
+  };
+  const reply = makeMessage({
+    content: '.ai explain this simply',
+    reference: { messageId: 'orig' },
+    fetchReference: async () => original,
+    client: BOT_CLIENT,
+  });
+  await handleAiPrefixMessage(reply, gemini, { chatStore: createChatStore() });
+  assert.match(seen[0].prompt, /A member is replying to this Discord message:/);
+  assert.match(seen[0].prompt, /Rule 4: No VDM\./);
+  assert.match(seen[0].prompt, /Request: explain this simply/);
+  assert.equal(reply.calls.replies[0].content, 'Simple explanation');
+});
+
+test('replying to the bot with .ai continues the conversation', async () => {
+  const seen = [];
+  const gemini = {
+    ask: async (input) => {
+      seen.push(input);
+      return { text: 'Follow-up answer' };
+    },
+  };
+  const botMessage = {
+    id: 'bot-msg',
+    content: 'Use the #support channel.',
+    embeds: [],
+    attachments: [],
+    author: { id: 'bot-1', bot: true },
+  };
+
+  const bare = makeMessage({
+    content: '.ai',
+    reference: { messageId: 'bot-msg' },
+    fetchReference: async () => botMessage,
+    client: BOT_CLIENT,
+  });
+  await handleAiPrefixMessage(bare, gemini, { chatStore: createChatStore() });
+  assert.match(seen[0].prompt, /replied to your previous message with no extra text/);
+  assert.match(seen[0].prompt, /Use the #support channel\./);
+  assert.equal(bare.calls.replies[0].content, 'Follow-up answer');
+
+  const withText = makeMessage({
+    content: '.ai give me more detail',
+    reference: { messageId: 'bot-msg' },
+    fetchReference: async () => botMessage,
+    client: BOT_CLIENT,
+  });
+  await handleAiPrefixMessage(withText, gemini, { chatStore: createChatStore() });
+  assert.match(seen[1].prompt, /replying to your previous message:/);
+  assert.match(seen[1].prompt, /Use the #support channel\./);
+  assert.match(seen[1].prompt, /give me more detail/);
+});
+
+test('replying to an embed-only message uses the embed text', async () => {
+  const seen = [];
+  const gemini = {
+    ask: async (input) => {
+      seen.push(input);
+      return { text: 'Read the rules.' };
+    },
+  };
+  const embedMessage = {
+    id: 'embed-msg',
+    content: '',
+    embeds: [{ title: 'Server Rules', description: 'Follow the rules.' }],
+    attachments: [],
+    author: { id: '8', bot: false },
+  };
+  const reply = makeMessage({
+    content: '.ai',
+    reference: { messageId: 'embed-msg' },
+    fetchReference: async () => embedMessage,
+    client: BOT_CLIENT,
+  });
+  await handleAiPrefixMessage(reply, gemini, { chatStore: createChatStore() });
+  assert.match(seen[0].prompt, /Server Rules/);
+  assert.match(seen[0].prompt, /Follow the rules\./);
+});
+
+test('reply edge cases: empty quoted message, fetch failure, and plain .ai', async () => {
+  let asked = 0;
+  const gemini = {
+    ask: async () => {
+      asked += 1;
+      return { text: 'answer' };
+    },
+  };
+
+  const emptyOriginal = { id: 'e', content: '', embeds: [], attachments: [], author: { id: '8' } };
+  const emptyReply = makeMessage({
+    content: '.ai',
+    reference: { messageId: 'e' },
+    fetchReference: async () => emptyOriginal,
+    client: BOT_CLIENT,
+  });
+  await handleAiPrefixMessage(emptyReply, gemini, { chatStore: createChatStore() });
+  assert.match(emptyReply.calls.replies[0].content, /could not find any text/i);
+  assert.equal(asked, 0);
+
+  const failedFetch = makeMessage({
+    content: '.ai',
+    reference: { messageId: 'gone' },
+    fetchReference: async () => {
+      throw new Error('Unknown Message');
+    },
+    client: BOT_CLIENT,
+  });
+  await handleAiPrefixMessage(failedFetch, gemini, { chatStore: createChatStore() });
+  assert.match(failedFetch.calls.replies[0].content, /could not read the message/i);
+  assert.equal(asked, 0);
+
+  // With an explicit prompt, a failed quote fetch still answers the prompt.
+  const failedWithPrompt = makeMessage({
+    content: '.ai what are the rules?',
+    reference: { messageId: 'gone' },
+    fetchReference: async () => {
+      throw new Error('Unknown Message');
+    },
+    client: BOT_CLIENT,
+  });
+  await handleAiPrefixMessage(failedWithPrompt, gemini, { chatStore: createChatStore() });
+  assert.equal(asked, 1);
+  assert.equal(failedWithPrompt.calls.replies[0].content, 'answer');
+
+  const plain = makeMessage({ content: '.ai' });
+  await handleAiPrefixMessage(plain, gemini, { chatStore: createChatStore() });
+  assert.match(plain.calls.replies[0].content, /Usage: `\.ai <prompt>` — or reply to a message with `\.ai`/);
+  assert.equal(asked, 1);
 });

@@ -4,7 +4,7 @@
 
 A minimal Discord bot for the **TRP | Texas Roleplay** server:
 
-- **AI assistant — `/ai prompt:<question>` and `.ai <question>`** — ask Gemini (default `gemini-2.5-flash`). It knows the server's categories and channels (names, types, topics, `<#id>` mentions) and points members to the right channel. Both forms share a short per-user/per-channel conversation memory (last 8 exchanges, cleared after 2 hours of inactivity). Replies are private for `/ai` and normal channel replies for `.ai`.
+- **AI assistant — `/ai prompt:<question>` and `.ai <question>`** — ask Gemini (default `gemini-2.5-flash`). It knows the server's categories and channels (names, types, topics, `<#id>` mentions) and points members to the right channel. Both forms share a short per-user/per-channel conversation memory (last 8 exchanges, cleared after 2 hours of inactivity). Answers are visible to everyone in the channel.
 - **Auto-reaction pings** — saying **kyro** (or pinging user `1412818956158242906`) makes the bot react with the **Kyro** emoji (`1588530179804897395`); saying **rey** (or pinging user `1559498225973465102`) reacts with the **Rey** emoji (`1588529775926841385`); saying **ted** (or pinging user `1576214254418137093`) reacts with the **ted** emoji (`1588538211918155819`). Keywords are whole-word and case-insensitive (so `storey` and `teddy` do not trigger); both `<@id>` and `<@!id>` mentions work, and every matching reaction is added once per message. More rules can be added from the web panel using a user ID or trigger word plus an emoji (ID, mention or name).
 - **Web panel** — a password-protected page hosted by the bot process (e.g. on your free Wispbyte subdomain) to send messages or embeds as the bot to **any** channel in the server, and to manage auto-reaction rules, test messages, and view recent auto-reaction attempts. It only starts when `WEB_PORT` and `WEB_PASSWORD` are set.
 
@@ -26,8 +26,9 @@ If you are deploying fresh, see **[DEPLOY-WISPBYTE.md](DEPLOY-WISPBYTE.md)**.
 
 ## AI commands (`/ai` and `.ai`)
 
-- **`/ai prompt:<question>`** — slash command; replies privately (only you can see it).
-- **`.ai <question>`** — same thing as a text command in any channel the bot can read (replying to the bot's message works too). Sends a normal channel reply.
+- **`/ai prompt:<question>`** — slash command; replies publicly in the channel so everyone can see it.
+- **`.ai <question>`** — same thing as a text command in any channel the bot can read. Sends a normal channel reply visible to everyone.
+- **Reply with `.ai`:** replying to someone’s message with just `.ai` uses that message as the prompt (e.g. reply `.ai` to “where do I apply?” and the bot answers it). Reply `.ai <extra instruction>` to combine the quoted message with an instruction like “explain this simply”. Replying to the bot’s own answer with `.ai` continues the conversation from that answer. Only the immediate replied-to message is used; messages with only an embed use the embed’s title/description/fields, and messages with no readable text get a short usage hint.
 - The bot builds a live channel list from the server (categories, channel names, types, topics, `<#id>` mentions) and gives it to Gemini, so questions like “where do I apply?” or “where do I report someone?” get pointed at the right channel with a clickable mention.
 - **Chat memory:** follow-up messages keep context per user and per channel (last 8 exchanges). Memory is kept in RAM for 2 hours after the last message and resets on bot restart.
 - Answers longer than 2000 characters are split across multiple messages. Mentions in AI output are disabled so it cannot ping roles or `@everyone`.
@@ -52,8 +53,9 @@ An **optional** mini website served by the same bot process. Open it in a browse
 
 | Command | Description |
 | --- | --- |
-| `/ai prompt:<question>` | Ask Gemini; knows the server's channels; private reply (ephemeral) |
-| `.ai <question>` | Same as `/ai` as a text command; normal channel reply |
+| `/ai prompt:<question>` | Ask Gemini; knows the server's channels; public reply visible to everyone |
+| `.ai <question>` | Same as `/ai` as a text command; public channel reply |
+| Reply to a message with `.ai` | Answers the replied-to message; reply to the bot's answer to continue the chat |
 
 No other slash commands exist. Leftover commands from older versions are cleared on startup. Without `GEMINI_API_KEY`, `/ai` is not registered and only auto reactions + the web panel run.
 

@@ -1,6 +1,6 @@
 'use strict';
 
-const { SlashCommandBuilder, MessageFlags, ChannelType } = require('discord.js');
+const { SlashCommandBuilder, ChannelType } = require('discord.js');
 
 const REPLY_CHUNK_SIZE = 1900;
 const MAX_REPLY_CHUNKS = 5;
@@ -8,6 +8,7 @@ const CHAT_MAX_TURNS = 8;
 const CHAT_TTL_MS = 2 * 60 * 60 * 1000;
 const CHAT_MAX_SESSIONS = 500;
 const MAX_CHANNELS_IN_CONTEXT = 250;
+const MAX_QUOTED_LENGTH = 1500;
 
 function buildAiCommands() {
   return [
@@ -23,6 +24,12 @@ function buildAiCommands() {
       )
       .toJSON(),
   ];
+}
+
+function truncate(text, max) {
+  const value = String(text ?? '');
+  if (value.length <= max) return value;
+  return `${value.slice(0, Math.max(0, max - 1))}…`;
 }
 
 function chunkText(text, size = REPLY_CHUNK_SIZE) {
@@ -202,12 +209,11 @@ async function replyWithChunks(interaction, text) {
     await interaction.followUp({
       content: chunk,
       allowedMentions: { parse: [] },
-      flags: MessageFlags.Ephemeral,
     });
   }
 }
 
-// Matches ".ai <prompt>" (also ".ai" alone for usage help). Case-insensitive.
+// Matches ".ai <prompt>" (also ".ai" alone for reply/usage help). Case-insensitive.
 const AI_PREFIX_PATTERN = /^\.ai(?:\s+([\s\S]+))?$/i;
 
 function parseAiPrefix(content) {
@@ -217,11 +223,70 @@ function parseAiPrefix(content) {
   return (match[1] || '').trim();
 }
 
+function extractMessageText(message) {
+  if (!message) return '';
+  const parts = [];
+  const content = String(message.content || '').trim();
+  if (content) parts.push(content);
+
+  for (const embed of Array.isArray(message.embeds) ? message.embeds : []) {
+    if (!embed) continue;
+    const bits = [];
+    if (embed.title) bits.push(String(embed.title));
+    if (embed.description) bits.push(String(embed.description));
+    if (Array.isArray(embed.fields)) {
+      for (const field of embed.fields) {
+        if (field?.name || field?.value) {
+          bits.push(`${field.name || ''}: ${field.value || ''}`.trim());
+        }
+      }
+    }
+    if (embed.footer?.text) bits.push(String(embed.footer.text));
+    if (bits.length) parts.push(bits.join('\n'));
+  }
+
+  for (const attachment of Array.isArray(message.attachments) ? message.attachments : []) {
+    if (attachment?.description) parts.push(String(attachment.description));
+  }
+
+  return parts.join('\n').trim();
+}
+
+async function resolveRepliedMessage(message) {
+  const referenceId = message.reference?.messageId;
+  if (!referenceId) return null;
+  try {
+    if (typeof message.fetchReference === 'function') {
+      return await message.fetchReference();
+    }
+    if (typeof message.channel?.messages?.fetch === 'function') {
+      return await message.channel.messages.fetch(referenceId);
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function buildReplyPrompt({ quotedText, extraPrompt = '', isOwnBot = false }) {
+  const quote = truncate(String(quotedText ?? '').trim(), MAX_QUOTED_LENGTH);
+  const extra = String(extraPrompt ?? '').trim();
+  if (!quote) return extra;
+  if (isOwnBot) {
+    return extra
+      ? `The member is replying to your previous message:\n"""\n${quote}\n"""\n\n${extra}`
+      : `The member replied to your previous message with no extra text. Continue and expand on your previous message:\n"""\n${quote}\n"""`;
+  }
+  return extra
+    ? `A member is replying to this Discord message:\n"""\n${quote}\n"""\n\nRequest: ${extra}`
+    : `Respond to this Discord message:\n"""\n${quote}\n"""`;
+}
+
 async function handleAiCommand(interaction, gemini, { chatStore = defaultChatStore } = {}) {
   if (!interaction?.isChatInputCommand?.() || interaction.commandName !== 'ai') return false;
 
   try {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    await interaction.deferReply();
   } catch (error) {
     console.warn('Could not defer AI reply:', error.message || error);
     return true;
@@ -264,8 +329,9 @@ async function handleAiCommand(interaction, gemini, { chatStore = defaultChatSto
   }
 }
 
-// Handles ".ai <prompt>" messages. Shares conversation history with /ai for
-// the same user and channel.
+// Handles ".ai <prompt>" messages, including replying to a message with just
+// ".ai" (uses the replied-to message as context). Shares conversation history
+// with /ai for the same user and channel.
 async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatStore } = {}) {
   if (!message || message.author?.bot || message.webhookId) return false;
   const prompt = parseAiPrefix(message.content);
@@ -276,10 +342,12 @@ async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatS
       message.reply({ content, allowedMentions: { parse: [], repliedUser: false } }),
     ).catch((error) => console.warn('Could not send .ai reply:', error.message || error));
 
-  if (!prompt) {
-    await sendReply('Usage: `.ai <prompt>`');
+  const hasReference = Boolean(message.reference?.messageId);
+  if (!prompt && !hasReference) {
+    await sendReply('Usage: `.ai <prompt>` — or reply to a message with `.ai`.');
     return true;
   }
+
   if (!gemini) {
     await sendReply('AI is not configured. Add GEMINI_API_KEY and restart the bot.');
     return true;
@@ -288,6 +356,38 @@ async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatS
   await Promise.resolve(message.channel?.sendTyping?.()).catch(() => {});
 
   try {
+    let effectivePrompt = prompt;
+    if (hasReference) {
+      const replied = await resolveRepliedMessage(message);
+      if (!replied) {
+        if (!prompt) {
+          await sendReply('I could not read the message you replied to. Try `.ai <prompt>`.');
+          return true;
+        }
+      } else {
+        const quotedText = extractMessageText(replied);
+        if (quotedText) {
+          const botId = message.client?.user?.id;
+          const isOwnBot = Boolean(
+            replied.author?.id && botId
+              ? replied.author.id === botId
+              : replied.author?.bot && replied.author?.id !== message.author?.id,
+          );
+          effectivePrompt = buildReplyPrompt({
+            quotedText,
+            extraPrompt: prompt,
+            isOwnBot,
+          });
+        } else if (!prompt) {
+          await sendReply(
+            'I could not find any text in the message you replied to. Try `.ai <prompt>`.',
+          );
+          return true;
+        }
+      }
+    }
+
+    effectivePrompt = truncate(effectivePrompt, 4000);
     const key = chatKey({
       guildId: message.guildId,
       channelId: message.channelId,
@@ -295,7 +395,7 @@ async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatS
     });
     const history = chatStore.history(key);
     const systemInstruction = buildSystemInstruction(message.guild);
-    const result = await gemini.ask({ prompt, history, systemInstruction });
+    const result = await gemini.ask({ prompt: effectivePrompt, history, systemInstruction });
     const replyText = result.text || '';
     if (!replyText) {
       await sendReply('Gemini returned an empty response.');
@@ -308,7 +408,7 @@ async function handleAiPrefixMessage(message, gemini, { chatStore = defaultChatS
         message.channel.send({ content: chunk, allowedMentions: { parse: [] } }),
       ).catch((error) => console.warn('Could not send .ai follow-up:', error.message || error));
     }
-    chatStore.append(key, prompt, replyText);
+    chatStore.append(key, effectivePrompt, replyText);
     return true;
   } catch (error) {
     const isSafe = error?.name === 'GeminiError';
@@ -328,7 +428,10 @@ module.exports = {
   AI_PREFIX_PATTERN,
   buildAiCommands,
   chunkText,
+  truncate,
   parseAiPrefix,
+  extractMessageText,
+  buildReplyPrompt,
   buildChannelContext,
   buildSystemInstruction,
   createChatStore,

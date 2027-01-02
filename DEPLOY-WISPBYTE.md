@@ -75,7 +75,7 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
 ## 4. Verify
 
 1. The console should show `Logged in as <bot name>`, `Bot presence: …`, `AI command /ai enabled (model: …)` (when `GEMINI_API_KEY` is set), `Registered 1 slash command(s) in guild …` and (if configured) `Web panel listening on http://localhost:<WEB_PORT>`.
-2. In Discord, run `/ai prompt:where is the rules channel?` and type `.ai where is the rules channel?` in a channel the bot can read. Both should point to the right channel with a clickable `<#…>` mention and remember follow-up questions (per user and channel, for 2 hours).
+2. In Discord, run `/ai prompt:where is the rules channel?` and type `.ai where is the rules channel?` in a channel the bot can read. Both should be visible to everyone, point to the right channel with a clickable `<#…>` mention, and remember follow-up questions (per user and channel, for 2 hours). Reply to any message with just `.ai` and the bot should answer that message; reply `.ai` to the bot’s answer to continue the chat.
 3. In Discord, saying **kyro** (or pinging `1412818956158242906`) makes the bot react with the **Kyro** emoji; **rey** / **ted** behave the same. Keywords are whole-word and case-insensitive; bot messages and DMs are ignored.
 4. Web panel: open the subdomain/address, log in with `WEB_PASSWORD`, choose a channel, send a message/embed, and confirm it appears in Discord.
 5. Web panel auto reactions: open **Auto reactions**, add a rule with a user ID (or trigger word) and a bot app emoji, use **Check a message**, send that message in Discord or from the panel, and confirm the reaction + **Recent auto-reactions** entry. Remove the rule and confirm it stops reacting.
@@ -87,6 +87,7 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
 - **`Used disallowed intents`** / **`enable "Message Content Intent"`** — enable **Message Content Intent** in the Developer Portal → Bot → Privileged Gateway Intents, then **Restart**.
 - **Auto reactions do nothing** — make sure `AUTO_REACT_ENABLED` is not `false`, the bot can **View Channel**, **Read Message History** and **Add Reactions** in that channel, and **Message Content Intent** is enabled.
 - **`/ai` does not appear** — add `GEMINI_API_KEY` under Startup variables, **Restart**, and check the console for `AI command /ai enabled`. Also make sure the bot was invited with the `applications.commands` scope (re-invite with the URL in section 1 if needed).
+- **Replying `.ai` to a message says it could not read the message** — the bot needs **Read Message History** in that channel to fetch the replied-to message.
 - **`.ai` does nothing** — check `GEMINI_API_KEY`, **Message Content Intent**, and that the bot can **View Channel** + **Read Message History** in that channel. `.ai` must be at the start of the message (for example `.ai where do I apply?`).
 - **AI errors like `Gemini API key was rejected` / `quota exceeded`** — check the key at <https://aistudio.google.com/apikey>, your Gemini quota/plan, or set a different `GEMINI_MODEL`.
 - **Web panel: log says `Web panel: WEB_PASSWORD is missing`** — add `WEB_PASSWORD` under Startup variables and **Restart** from the console. Without it the panel stays off on purpose.
