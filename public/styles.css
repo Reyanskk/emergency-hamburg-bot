@@ -635,6 +635,14 @@ summary:focus-visible,
   gap: 16px;
 }
 
+.ai-model .actions {
+  grid-column: 1 / -1;
+}
+
+.ai-model #ai-model-save {
+  flex: 1;
+}
+
 .autoreact h2 {
   margin: 0 0 6px;
   font-size: 1.12rem;

@@ -43,7 +43,7 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
    | `GUILD_ID` | your server ID |
    | `DATA_DIR` | optional — folder for `autoreactions.json`; defaults to `./data` |
    | `GEMINI_API_KEY` | optional — Gemini API key from <https://aistudio.google.com/apikey> (**secret**). Enables `/ai` and `!ai`; without it `/ai` is not registered |
-   | `GEMINI_MODEL` | optional — Gemini model for `/ai` and `!ai`; default `gemini-3.5-flash-lite` |
+   | `GEMINI_MODEL` | optional — default Gemini model for `/ai` and `!ai`; default `gemini-3.5-flash-lite`. You can change the model live from the web panel (**AI model** section) — the saved choice in `data/settings.json` overrides this until changed again |
    | `AUTO_REACT_ENABLED` | optional — set `false` to turn off automatic reactions (default `true`) |
    | `BOT_STATUS` | optional — bot status: `online` (default), `idle`, `dnd`, `invisible` |
    | `BOT_ACTIVITY_TYPE` | optional — presence line type: `Watching` (default), `Playing`, `Listening`, `Competing`, `Streaming`, `Custom` |
@@ -81,7 +81,8 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
 3. In Discord, saying **kyro** (or pinging `1412818956158242906`) makes the bot react with the **Kyro** emoji; **rey** / **ted** behave the same. Keywords are whole-word and case-insensitive; bot messages and DMs are ignored.
 4. Web panel: open the subdomain/address, log in with `WEB_PASSWORD`, choose a channel, send a message/embed, and confirm it appears in Discord.
 5. Web panel auto reactions: open **Auto reactions**, add a rule with a user ID (or trigger word) and a bot app emoji, use **Check a message**, send that message in Discord or from the panel, and confirm the reaction + **Recent auto-reactions** entry. Remove the rule and confirm it stops reacting.
-6. Slash commands from older versions should be gone from Discord after the restart; only `/ai` remains.
+6. Web panel AI model: open **AI model**, pick a model from the list (or type a model ID) and click **Save model**. The current model line updates immediately, `/ai` + `!ai` use it without a restart, and the choice is stored in `data/settings.json` so it stays after the next restart.
+7. Slash commands from older versions should be gone from Discord after the restart; only `/ai` remains.
 
 ## Troubleshooting
 
@@ -94,7 +95,7 @@ The bot source lives at `https://github.com/Reyanskk/emergency-hamburg-bot` (bra
 - **AI answers like the member is staff (or not staff)** — answers are tailored using the member's role names and whether they can view restricted staff channels. Make sure the member's staff role is actually assigned and that staff roles can view the staff channels; `!ai` looks up the member from the server if needed. No extra Discord intent is needed — the bot looks up the member from the server when not cached.
 - **AI does not know a rule / application step / appeal process** — add it to `data/server-faq.md` (see `server-faq.example.md`), then **Restart** and check the console for `Server FAQ loaded for AI answers`.
 - **`!ai` does nothing** — check `GEMINI_API_KEY`, **Message Content Intent**, and that the bot can **View Channel** + **Read Message History** in that channel. `!ai` must be at the start of the message (for example `!ai where do I apply?`).
-- **AI errors like `Gemini API key was rejected` / `quota exceeded`** — check the key at <https://aistudio.google.com/apikey>, your Gemini quota/plan, or set a different `GEMINI_MODEL`.
+- **AI errors like `Gemini API key was rejected` / `quota exceeded`** — check the key at <https://aistudio.google.com/apikey>, your Gemini quota/plan, or change the model in the web panel (**AI model**) / via `GEMINI_MODEL`.
 - **Web panel: log says `Web panel: WEB_PASSWORD is missing`** — add `WEB_PASSWORD` under Startup variables and **Restart** from the console. Without it the panel stays off on purpose.
 - **Web panel: log says `Web panel: WEB_PORT is missing`** — add `WEB_PORT` (the port from the server's **Address**) and **Restart**.
 - **Web panel: `Could not start web panel ... EADDRINUSE`** — another process (or an old copy of the bot) is using that port. Stop the old process / **Restart** the server, and make sure `WEB_PORT` matches the port from the **Address** exactly.

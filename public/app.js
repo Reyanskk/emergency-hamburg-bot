@@ -49,7 +49,17 @@
   const autoreactActivityDetails = $('autoreact-activity-details');
   const autoreactActivityRefresh = $('autoreact-activity-refresh');
 
+  const aiModelForm = $('ai-model-form');
+  const aiModelSelect = $('ai-model-select');
+  const aiModelCustom = $('ai-model-custom');
+  const aiModelCurrent = $('ai-model-current');
+  const aiModelError = $('ai-model-error');
+  const aiModelSuccess = $('ai-model-success');
+  const aiModelSave = $('ai-model-save');
+  const aiModelRefresh = $('ai-model-refresh');
+
   let sending = false;
+  let savingModel = false;
   let addingRule = false;
   let refreshingRules = false;
   let channelsLoaded = false;
@@ -380,6 +390,75 @@
     renderActivity(data?.activity || []);
   }
 
+  function populateModelSelect(models, currentModel) {
+    aiModelSelect.textContent = '';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = models.length
+      ? 'Choose a model…'
+      : 'No models listed — type a model ID below';
+    aiModelSelect.append(placeholder);
+    for (const model of models) {
+      if (!model || !model.id) continue;
+      const option = document.createElement('option');
+      option.value = model.id;
+      const label =
+        model.displayName && model.displayName !== model.id
+          ? `${model.id} — ${model.displayName}`
+          : model.id;
+      option.textContent = label;
+      aiModelSelect.append(option);
+    }
+    if (currentModel && models.some((model) => model && model.id === currentModel)) {
+      aiModelSelect.value = currentModel;
+    } else {
+      aiModelSelect.value = '';
+    }
+  }
+
+  function applySettingsResult(result) {
+    if (!result || !result.ok) {
+      setError(aiModelError, result?.data?.error || 'Could not load AI model settings.');
+      aiModelCurrent.textContent = '';
+      aiModelSave.disabled = true;
+      return;
+    }
+    const data = result.data || {};
+    const models = Array.isArray(data.models) ? data.models : [];
+    populateModelSelect(models, data.model);
+    if (data.model) {
+      aiModelCurrent.textContent = `Current model: ${data.model}`;
+    } else {
+      aiModelCurrent.textContent = 'AI assistant is disabled — add GEMINI_API_KEY to the server environment.';
+    }
+    if (data.defaultModel) {
+      aiModelCustom.placeholder = `e.g. ${data.defaultModel}`;
+    }
+    const canSave = Boolean(data.canChangeModel && data.aiEnabled) && !savingModel;
+    aiModelSave.disabled = !canSave;
+    if (data.modelsError) {
+      setError(
+        aiModelError,
+        `Could not load the Gemini model list (${data.modelsError}). You can still enter a model ID.`,
+      );
+    } else if (!data.aiEnabled && !data.canChangeModel) {
+      setError(aiModelError, '');
+    } else if (!data.aiEnabled) {
+      setError(aiModelError, 'The AI assistant is disabled until GEMINI_API_KEY is configured.');
+    } else {
+      setError(aiModelError, '');
+    }
+  }
+
+  async function loadSettings() {
+    const result = await api('/api/settings');
+    if (result.status === 401) {
+      showView('login');
+      return;
+    }
+    applySettingsResult(result);
+  }
+
   function setTestResult(message, isError = false) {
     autoreactTestResult.textContent = message || '';
     autoreactTestResult.hidden = !message;
@@ -461,17 +540,25 @@
     showView('app');
     setBusy(false);
     setStatus(null, 'Connecting…');
-    const [health, channelsResult, autoResult, emojiResult] = await Promise.all([
+    const [health, channelsResult, autoResult, emojiResult, settingsResult] = await Promise.all([
       api('/api/health'),
       api('/api/channels'),
       api('/api/autoreact'),
       api('/api/emojis'),
+      api('/api/settings'),
     ]);
 
-    if (channelsResult.status === 401 || autoResult.status === 401 || emojiResult.status === 401) {
+    if (
+      channelsResult.status === 401 ||
+      autoResult.status === 401 ||
+      emojiResult.status === 401 ||
+      settingsResult.status === 401
+    ) {
       showView('login');
       return;
     }
+
+    applySettingsResult(settingsResult);
 
     if (autoResult.ok) {
       applyAutoPayload(autoResult.data);
@@ -560,6 +647,12 @@
     autoreactActivityDetails.open = false;
     populateEmojiPicker([]);
     applyAutoPayload(null);
+    aiModelForm.reset();
+    populateModelSelect([], null);
+    aiModelCurrent.textContent = '';
+    setError(aiModelError, '');
+    setSuccess(aiModelSuccess, '');
+    aiModelSave.disabled = true;
     updateCounter();
     updateEmbedVisibility();
     setBusy(false);
@@ -687,6 +780,51 @@
     refreshAutoRules(autoreactActivityRefresh);
   });
 
+  aiModelForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (savingModel) return;
+    setError(aiModelError, '');
+    setSuccess(aiModelSuccess, '');
+    const custom = aiModelCustom.value.trim();
+    const model = custom || aiModelSelect.value;
+    if (!model) {
+      setError(aiModelError, 'Choose a model or type a model ID first.');
+      aiModelCustom.focus();
+      return;
+    }
+    savingModel = true;
+    aiModelSave.disabled = true;
+    aiModelSave.textContent = 'Saving…';
+    const result = await api('/api/settings/model', {
+      method: 'POST',
+      body: { model },
+    });
+    savingModel = false;
+    aiModelSave.textContent = 'Save model';
+    if (result.status === 401) {
+      showView('login');
+      passwordInput.focus();
+      return;
+    }
+    if (!result.ok) {
+      setError(aiModelError, result.data.error || 'Could not change the AI model.');
+      aiModelSave.disabled = false;
+      return;
+    }
+    aiModelCustom.value = '';
+    setSuccess(aiModelSuccess, `AI model set to ${result.data.model}.`);
+    await loadSettings();
+  });
+
+  aiModelRefresh.addEventListener('click', async () => {
+    aiModelRefresh.disabled = true;
+    aiModelRefresh.textContent = 'Refreshing…';
+    setError(aiModelError, '');
+    await loadSettings();
+    aiModelRefresh.disabled = false;
+    aiModelRefresh.textContent = 'Refresh list';
+  });
+
   messageInput.addEventListener('input', updateCounter);
   embedCheckbox.addEventListener('change', () => {
     updateEmbedVisibility();
@@ -790,6 +928,8 @@
   updateEmbedVisibility();
   populateEmojiPicker([]);
   applyAutoPayload(null);
+  populateModelSelect([], null);
+  aiModelSave.disabled = true;
   setBusy(false);
   checkSession();
 })();

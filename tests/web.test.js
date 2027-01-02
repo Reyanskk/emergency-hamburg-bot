@@ -872,3 +872,112 @@ test('server error responses do not expose stack traces', async () => {
     assert.equal(data.error, 'Invalid JSON body.');
   });
 });
+
+
+test('AI model settings require login and expose the current model and available models', async () => {
+  await withServer(
+    async ({ base }) => {
+      const unauth = await fetch(`${base}/api/settings`);
+      assert.equal(unauth.status, 401);
+
+      const { cookie } = await login(base);
+      const res = await fetch(`${base}/api/settings`, { headers: { Cookie: cookie } });
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.ok, true);
+      assert.equal(data.aiEnabled, true);
+      assert.equal(data.model, 'gemini-3.5-flash-lite');
+      assert.equal(data.defaultModel, 'gemini-3.5-flash-lite');
+      assert.equal(data.canChangeModel, true);
+      assert.deepEqual(data.models.map((m) => m.id), [
+        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+      ]);
+      assert.equal(data.modelsError, '');
+    },
+    {
+      getModel: () => 'gemini-3.5-flash-lite',
+      setModel: async (model) => model,
+      defaultModel: 'gemini-3.5-flash-lite',
+      listModels: async () => [
+        { id: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash' },
+        { id: 'gemini-3.5-flash-lite', displayName: 'Gemini 3.5 Flash Lite' },
+      ],
+    },
+  );
+});
+
+test('POST /api/settings/model changes the model and reports errors', async () => {
+  const calls = [];
+  await withServer(
+    async ({ base }) => {
+      const { cookie } = await login(base);
+      const ok = await postJson(base, '/api/settings/model', cookie, { model: 'gemini-3.8-flash' });
+      assert.equal(ok.res.status, 200);
+      assert.deepEqual(ok.data, { ok: true, model: 'gemini-3.8-flash' });
+      assert.deepEqual(calls, ['gemini-3.8-flash']);
+
+      const empty = await postJson(base, '/api/settings/model', cookie, { model: '   ' });
+      assert.equal(empty.res.status, 400);
+      assert.match(empty.data.error, /Choose a model/);
+
+      const rejected = await postJson(base, '/api/settings/model', cookie, { model: 'bad model' });
+      assert.equal(rejected.res.status, 400);
+      assert.match(rejected.data.error, /valid .*model/i);
+
+      const thrown = await postJson(base, '/api/settings/model', cookie, { model: 'nope' });
+      assert.equal(thrown.res.status, 503);
+      assert.match(thrown.data.error, /disabled/i);
+    },
+    {
+      getModel: () => 'gemini-3.5-flash-lite',
+      setModel: async (model) => {
+        calls.push(model);
+        if (model === 'bad model') {
+          const error = new Error('Enter a valid Gemini model ID.');
+          error.statusCode = 400;
+          throw error;
+        }
+        if (model === 'nope') {
+          const error = new Error('The AI assistant is disabled.');
+          error.statusCode = 503;
+          throw error;
+        }
+        return model;
+      },
+    },
+  );
+});
+
+test('settings still shows the current model when listing models fails or no AI is configured', async () => {
+  await withServer(
+    async ({ base }) => {
+      const { cookie } = await login(base);
+      const res = await fetch(`${base}/api/settings`, { headers: { Cookie: cookie } });
+      const data = await res.json();
+      assert.equal(data.model, 'gemini-3.8-flash');
+      assert.equal(data.modelsError, 'Gemini API key was rejected.');
+      assert.equal(data.models.some((m) => m.id === 'gemini-3.8-flash'), true);
+      assert.equal(data.canChangeModel, false);
+
+      const change = await postJson(base, '/api/settings/model', cookie, { model: 'x-model' });
+      assert.equal(change.res.status, 503);
+    },
+    {
+      getModel: () => 'gemini-3.8-flash',
+      listModels: async () => {
+        throw new Error('Gemini API key was rejected.');
+      },
+    },
+  );
+
+  await withServer(async ({ base }) => {
+    const { cookie } = await login(base);
+    const res = await fetch(`${base}/api/settings`, { headers: { Cookie: cookie } });
+    const data = await res.json();
+    assert.equal(data.aiEnabled, false);
+    assert.equal(data.model, null);
+    assert.equal(data.canChangeModel, false);
+    assert.deepEqual(data.models, []);
+  });
+});

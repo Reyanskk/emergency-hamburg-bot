@@ -10,6 +10,8 @@ const {
   parseGenerateResponse,
   friendlyErrorMessage,
   normalizeModelName,
+  isValidModelName,
+  listGeminiModels,
   createGeminiClient,
 } = require('../gemini');
 
@@ -215,4 +217,114 @@ test('createGeminiClient surfaces missing key, API errors, blocked and empty res
     assert.equal(error.code, 'network_error');
     return true;
   });
+});
+
+
+test('createGeminiClient can switch models at runtime and keeps using the new one', async () => {
+  const urls = [];
+  const client = createGeminiClient({
+    apiKey: 'k',
+    model: 'gemini-2.5-flash',
+    fetchImpl: async (url) => {
+      urls.push(url);
+      return fakeJsonResponse(200, {
+        candidates: [{ content: { parts: [{ text: 'ok' }] } }],
+      });
+    },
+  });
+  assert.equal(client.getModel(), 'gemini-3.5-flash-lite');
+  await client.ask({ prompt: 'hi' });
+  assert.equal(client.setModel('gemini-3.8-flash'), 'gemini-3.8-flash');
+  assert.equal(client.getModel(), 'gemini-3.8-flash');
+  await client.ask({ prompt: 'hi again' });
+  assert.equal(client.setModel('models/gemini-3.5-flash-lite'), 'gemini-3.5-flash-lite');
+  assert.match(urls[0], /models\/gemini-3\.5-flash-lite:generateContent$/);
+  assert.match(urls[1], /models\/gemini-3\.8-flash:generateContent$/);
+  assert.throws(() => client.setModel('bad model name!'), (error) => {
+    assert.equal(error.name, 'GeminiError');
+    assert.equal(error.code, 'invalid_model');
+    return true;
+  });
+  assert.equal(client.getModel(), 'gemini-3.5-flash-lite');
+});
+
+test('isValidModelName accepts Gemini model IDs and rejects junk or path injection', () => {
+  assert.equal(isValidModelName('gemini-3.5-flash-lite'), true);
+  assert.equal(isValidModelName('models/gemini-3.8-flash'), true);
+  assert.equal(isValidModelName('gemini-2.5-pro'), true);
+  assert.equal(isValidModelName(''), false);
+  assert.equal(isValidModelName('a'), false);
+  assert.equal(isValidModelName('bad model'), false);
+  assert.equal(isValidModelName('../models/x'), false);
+  assert.equal(isValidModelName('gemini/../../x'), false);
+  assert.equal(isValidModelName('x'.repeat(81)), false);
+});
+
+test('listGeminiModels returns generateContent models from the Gemini API', async () => {
+  const requests = [];
+  const models = await listGeminiModels({
+    apiKey: 'test-key',
+    fetchImpl: async (url, init) => {
+      requests.push({ url, init });
+      if (requests.length === 1) {
+        return fakeJsonResponse(200, {
+          models: [
+            {
+              name: 'models/gemini-3.8-flash',
+              displayName: 'Gemini 3.8 Flash',
+              description: 'Fast model',
+              supportedGenerationMethods: ['generateContent', 'countTokens'],
+            },
+            {
+              name: 'models/embedding-001',
+              displayName: 'Embedding',
+              supportedGenerationMethods: ['embedContent'],
+            },
+          ],
+          nextPageToken: 'page-2',
+        });
+      }
+      return fakeJsonResponse(200, {
+        models: [
+          {
+            name: 'models/gemini-3.5-flash-lite',
+            displayName: 'Gemini 3.5 Flash Lite',
+            supportedGenerationMethods: ['generateContent'],
+          },
+        ],
+      });
+    },
+  });
+  assert.deepEqual(models.map((m) => m.id), ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
+  assert.equal(models[1].displayName, 'Gemini 3.8 Flash');
+  assert.equal(models[1].description, 'Fast model');
+  assert.equal(requests[0].init.method, 'GET');
+  assert.equal(requests[0].init.headers['x-goog-api-key'], 'test-key');
+  assert.equal(new URL(requests[0].url).pathname, '/v1beta/models');
+  assert.equal(new URL(requests[1].url).searchParams.get('pageToken'), 'page-2');
+
+  await assert.rejects(() => listGeminiModels({ apiKey: '' }), (error) => {
+    assert.equal(error.code, 'missing_api_key');
+    return true;
+  });
+  await assert.rejects(
+    () => listGeminiModels({ apiKey: 'k', fetchImpl: async () => fakeJsonResponse(403, {}) }),
+    (error) => {
+      assert.equal(error.status, 403);
+      return true;
+    },
+  );
+  await assert.rejects(
+    () =>
+      listGeminiModels({
+        apiKey: 'k',
+        fetchImpl: async () => {
+          throw new Error('down');
+        },
+      }),
+    (error) => {
+      assert.equal(error.code, 'network_error');
+      return true;
+    },
+  );
 });

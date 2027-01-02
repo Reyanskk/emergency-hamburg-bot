@@ -268,6 +268,10 @@ function createWebServer({
   password = '',
   guildId = '',
   autoReacter = null,
+  getModel = null,
+  setModel = null,
+  listModels = null,
+  defaultModel = '',
   sessionTtlMs = SESSION_TTL_MS,
   loginWindowMs = LOGIN_WINDOW_MS,
   maxLoginFailures = MAX_LOGIN_FAILURES,
@@ -440,6 +444,58 @@ function createWebServer({
     if (pathname === '/api/emojis' && method === 'GET') {
       const emojis = await listApplicationEmojis(client);
       sendJson(res, 200, { emojis });
+      return;
+    }
+
+    if (pathname === '/api/settings' && method === 'GET') {
+      const currentModel = typeof getModel === 'function' ? getModel() : null;
+      let models = [];
+      let modelsError = '';
+      if (typeof listModels === 'function') {
+        try {
+          const fetched = await listModels();
+          if (Array.isArray(fetched)) models = fetched;
+        } catch (error) {
+          modelsError = error?.message || 'Could not list Gemini models.';
+        }
+      }
+      const known = new Set(models.map((entry) => entry && entry.id).filter(Boolean));
+      if (currentModel && !known.has(currentModel)) {
+        models = [{ id: currentModel, displayName: `${currentModel} (current)` }, ...models];
+      }
+      sendJson(res, 200, {
+        ok: true,
+        aiEnabled: Boolean(currentModel),
+        model: currentModel,
+        defaultModel: defaultModel || null,
+        models,
+        modelsError,
+        canChangeModel: typeof setModel === 'function',
+      });
+      return;
+    }
+
+    if (pathname === '/api/settings/model' && method === 'POST') {
+      if (typeof setModel !== 'function') {
+        sendJson(res, 503, { error: 'Changing the AI model is not available on this bot.' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const model = typeof body.model === 'string' ? body.model.trim() : '';
+      if (!model) {
+        sendJson(res, 400, { error: 'Choose a model first.' });
+        return;
+      }
+      try {
+        const saved = await setModel(model);
+        sendJson(res, 200, { ok: true, model: saved || model });
+      } catch (error) {
+        const status =
+          error && Number.isInteger(error.statusCode) && error.statusCode >= 400 && error.statusCode < 600
+            ? error.statusCode
+            : 400;
+        sendJson(res, status, { error: error?.message || 'Could not change the AI model.' });
+      }
       return;
     }
 

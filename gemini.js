@@ -11,9 +11,84 @@ const DEFAULT_TIMEOUT_MS = 60000;
 const MAX_PROMPT_LENGTH = 4000;
 
 function normalizeModelName(model) {
-  const trimmed = String(model ?? '').trim();
+  const trimmed = String(model ?? '').trim().replace(/^models\//, '');
   if (!trimmed) return DEFAULT_MODEL;
   return LEGACY_MODEL_ALIASES[trimmed] || trimmed;
+}
+
+// Accepts full Gemini model IDs such as "gemini-3.5-flash-lite".
+function isValidModelName(model) {
+  const trimmed = String(model ?? '').trim().replace(/^models\//, '');
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$/.test(trimmed);
+}
+
+// Fetches the models the API key can use for generateContent (for the web panel).
+async function listGeminiModels({
+  apiKey,
+  baseUrl = API_BASE,
+  fetchImpl = fetch,
+  timeoutMs = 15000,
+} = {}) {
+  const key = String(apiKey ?? '').trim();
+  if (!key) {
+    throw new GeminiError('GEMINI_API_KEY is missing. Add it to your environment and restart.', {
+      code: 'missing_api_key',
+    });
+  }
+  const results = [];
+  let pageToken = '';
+  for (let page = 0; page < 5; page += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let response;
+    try {
+      const url = new URL(`${baseUrl}/models`);
+      url.searchParams.set('pageSize', '1000');
+      if (pageToken) url.searchParams.set('pageToken', pageToken);
+      response = await fetchImpl(url.toString(), {
+        method: 'GET',
+        headers: { 'x-goog-api-key': key },
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        throw new GeminiError('Could not reach Gemini to list models (timed out).', { code: 'timeout' });
+      }
+      throw new GeminiError('Could not reach Gemini to list models.', { code: 'network_error' });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    let data = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+    if (!response.ok) {
+      throw new GeminiError(friendlyErrorMessage(response.status, data), {
+        status: response.status,
+        code: response.status === 429 ? 'rate_limited' : 'api_error',
+      });
+    }
+    for (const entry of Array.isArray(data?.models) ? data.models : []) {
+      const methods = Array.isArray(entry?.supportedGenerationMethods)
+        ? entry.supportedGenerationMethods
+        : [];
+      if (methods.length && !methods.includes('generateContent')) continue;
+      const id = String(entry?.name || '').replace(/^models\//, '').trim();
+      if (!id) continue;
+      results.push({
+        id,
+        displayName: String(entry?.displayName || id).trim(),
+        description: String(entry?.description || '').trim(),
+      });
+    }
+    pageToken = String(data?.nextPageToken || '');
+    if (!pageToken) break;
+  }
+  results.sort((a, b) => a.id.localeCompare(b.id));
+  return results;
 }
 
 class GeminiError extends Error {
@@ -114,7 +189,7 @@ function createGeminiClient({
   timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
   const key = String(apiKey ?? '').trim();
-  const resolvedModel = normalizeModelName(model);
+  let currentModel = normalizeModelName(model);
 
   async function generate(payload) {
     if (!key) {
@@ -128,7 +203,7 @@ function createGeminiClient({
     let response;
     try {
       response = await fetchImpl(
-        `${baseUrl}/models/${encodeURIComponent(resolvedModel)}:generateContent`,
+        `${baseUrl}/models/${encodeURIComponent(currentModel)}:generateContent`,
         {
           method: 'POST',
           headers: {
@@ -158,7 +233,7 @@ function createGeminiClient({
     }
 
     if (!response.ok) {
-      throw new GeminiError(friendlyErrorMessage(response.status, data, resolvedModel), {
+      throw new GeminiError(friendlyErrorMessage(response.status, data, currentModel), {
         status: response.status,
         code: response.status === 429 ? 'rate_limited' : 'api_error',
       });
@@ -180,6 +255,19 @@ function createGeminiClient({
     ask({ prompt, history = [], systemInstruction = '' }) {
       return generate(buildTextPayload({ prompt, history, systemInstruction }));
     },
+    getModel() {
+      return currentModel;
+    },
+    setModel(nextModel) {
+      const normalized = normalizeModelName(nextModel);
+      if (!isValidModelName(normalized)) {
+        throw new GeminiError(`Invalid model name "${String(nextModel ?? '')}".`, {
+          code: 'invalid_model',
+        });
+      }
+      currentModel = normalized;
+      return currentModel;
+    },
   };
 }
 
@@ -187,6 +275,8 @@ module.exports = {
   DEFAULT_MODEL,
   LEGACY_MODEL_ALIASES,
   normalizeModelName,
+  isValidModelName,
+  listGeminiModels,
   API_BASE,
   MAX_PROMPT_LENGTH,
   GeminiError,

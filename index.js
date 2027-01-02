@@ -8,7 +8,13 @@ const config = require('./config');
 const { buildPresencePayload, describePresence } = require('./presence');
 const { createAutoReacter } = require('./autoreact');
 const { startWebServer } = require('./web');
-const { createGeminiClient } = require('./gemini');
+const { readJson, writeJson, isRecord } = require('./store');
+const {
+  createGeminiClient,
+  listGeminiModels,
+  normalizeModelName,
+  isValidModelName,
+} = require('./gemini');
 const { buildAiCommands, handleAiCommand, handleAiPrefixMessage } = require('./ai-commands');
 
 let client = null;
@@ -17,6 +23,7 @@ let autoReacter = null;
 let gemini = null;
 let serverFaq = '';
 let rest = null;
+let settings = {};
 // Key server people (Kyro, Rey, Ted) the AI can identify when asked "who is ...?".
 const knownUserIds = config.autoReactions.rules.map((rule) => rule.userId).filter(Boolean);
 
@@ -31,6 +38,15 @@ function loadServerFaq() {
     }
     return '';
   }
+}
+
+function settingsFile() {
+  return path.join(config.dataDir, 'settings.json');
+}
+
+function loadSettings() {
+  const data = readJson(settingsFile(), {});
+  return isRecord(data) ? data : {};
 }
 
 async function startWebPanel(readyClient) {
@@ -51,6 +67,28 @@ async function startWebPanel(readyClient) {
       password: config.web.password,
       guildId: config.guildId,
       autoReacter,
+      getModel: () => (gemini ? gemini.getModel() : null),
+      defaultModel: config.gemini.model,
+      listModels: config.gemini.apiKey
+        ? () => listGeminiModels({ apiKey: config.gemini.apiKey })
+        : null,
+      setModel: async (model) => {
+        if (!gemini) {
+          throw Object.assign(
+            new Error('GEMINI_API_KEY is missing — the AI assistant is disabled.'),
+            { statusCode: 503 },
+          );
+        }
+        const normalized = normalizeModelName(model);
+        if (!isValidModelName(normalized)) {
+          throw Object.assign(new Error('Enter a valid Gemini model ID.'), { statusCode: 400 });
+        }
+        gemini.setModel(normalized);
+        settings = { ...settings, geminiModel: normalized };
+        writeJson(settingsFile(), settings);
+        console.log(`AI model changed from the web panel: ${normalized}`);
+        return normalized;
+      },
     });
   } catch (error) {
     console.warn('Web panel failed to start:', error.message || error);
@@ -102,12 +140,20 @@ async function start() {
   serverFaq = loadServerFaq();
   if (serverFaq) console.log('Server FAQ loaded for AI answers (data/server-faq.md).');
 
+  settings = loadSettings();
+  const savedModel = typeof settings.geminiModel === 'string'
+    ? normalizeModelName(settings.geminiModel)
+    : '';
+  const initialModel = savedModel && isValidModelName(savedModel)
+    ? savedModel
+    : config.gemini.model;
+
   if (config.gemini.apiKey) {
     gemini = createGeminiClient({
       apiKey: config.gemini.apiKey,
-      model: config.gemini.model,
+      model: initialModel,
     });
-    console.log(`AI command /ai enabled (model: ${config.gemini.model}).`);
+    console.log(`AI command /ai enabled (model: ${initialModel}).`);
   } else {
     console.warn('GEMINI_API_KEY is missing — /ai command is disabled.');
   }

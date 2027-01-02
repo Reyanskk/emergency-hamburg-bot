@@ -6,7 +6,7 @@ A minimal Discord bot for the **TRP | Texas Roleplay** server:
 
 - **AI assistant — `/ai prompt:<question>` and `!ai <question>`** — ask Gemini (default `gemini-3.5-flash-lite`). It knows the server's categories and channels (names, types, topics, `<#id>` mentions) and points members to the right channel. Both forms share a short per-user/per-channel conversation memory (last 8 exchanges, cleared after 2 hours of inactivity). Answers are visible to everyone in the channel.
 - **Auto-reaction pings** — saying **kyro** (or pinging user `1412818956158242906`) makes the bot react with the **Kyro** emoji (`1588530179804897395`); saying **rey** (or pinging user `1559498225973465102`) reacts with the **Rey** emoji (`1588529775926841385`); saying **ted** (or pinging user `1576214254418137093`) reacts with the **ted** emoji (`1588538211918155819`). Keywords are whole-word and case-insensitive (so `storey` and `teddy` do not trigger); both `<@id>` and `<@!id>` mentions work, and every matching reaction is added once per message. More rules can be added from the web panel using a user ID or trigger word plus an emoji (ID, mention or name).
-- **Web panel** — a password-protected page hosted by the bot process (e.g. on your free Wispbyte subdomain) to send messages or embeds as the bot to **any** channel in the server, and to manage auto-reaction rules, test messages, and view recent auto-reaction attempts. It only starts when `WEB_PORT` and `WEB_PASSWORD` are set.
+- **Web panel** — a password-protected page hosted by the bot process (e.g. on your free Wispbyte subdomain) to send messages or embeds as the bot to **any** channel in the server, and to manage auto-reaction rules, test messages, view recent auto-reaction attempts, and **change the Gemini model** used by `/ai` and `!ai`. It only starts when `WEB_PORT` and `WEB_PASSWORD` are set.
 
 If you are deploying fresh, see **[DEPLOY-WISPBYTE.md](DEPLOY-WISPBYTE.md)**.
 
@@ -39,7 +39,7 @@ If you are deploying fresh, see **[DEPLOY-WISPBYTE.md](DEPLOY-WISPBYTE.md)**.
 - **Short answers:** replies default to one short sentence — often just the channel mention (e.g. `<#rules>`), or even less — unless you ask for more detail or a follow-up needs it.
 - **Chat memory:** follow-up messages keep context per user and per channel (last 8 exchanges). Memory is kept in RAM for 2 hours after the last message and resets on bot restart.
 - Answers longer than 2000 characters are split across multiple messages. Mentions in AI output are disabled so it cannot ping roles or `@everyone`.
-- **Setup:** set `GEMINI_API_KEY` (from <https://aistudio.google.com/apikey>) in `.env` or Wispbyte Startup variables, then restart. Without a key, `/ai` is not registered and `!ai` replies that AI is not configured. Optional: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`).
+- **Setup:** set `GEMINI_API_KEY` (from <https://aistudio.google.com/apikey>) in `.env` or Wispbyte Startup variables, then restart. Without a key, `/ai` is not registered and `!ai` replies that AI is not configured. Optional: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`). You can also switch models live from the web panel (**AI model** section); the saved choice overrides `GEMINI_MODEL` until changed again.
 - **Errors:** invalid key, quota/rate limits, safety blocks, timeouts and empty responses are reported with short friendly messages.
 
 ---
@@ -48,6 +48,7 @@ If you are deploying fresh, see **[DEPLOY-WISPBYTE.md](DEPLOY-WISPBYTE.md)**.
 
 An **optional** mini website served by the same bot process. Open it in a browser, log in with the panel password, pick any text/announcement channel in the server and send a plain message or an embed as the bot.
 
+- **AI model section:** pick an available Gemini model from the live model list (or type a model ID), then **Save model**. The change applies immediately to `/ai` and `!ai`, and is saved in `data/settings.json` (overrides `GEMINI_MODEL`) so it survives restarts.
 - **Auto reactions section:** add custom rules (user ID or trigger word + emoji from the bot's app emojis), remove custom rules, **Check a message** to preview matching rules, and view **Recent auto-reactions** with any Discord error.
 - Configured by `WEB_PORT`, `WEB_PASSWORD`, `WEB_HOST`, `WEB_ENABLED` (see table below). On Wispbyte, use the port from the server **Address** (e.g. `node.wispbyte.com:12345` → `WEB_PORT=12345`) and set a long `WEB_PASSWORD`.
 - Login is rate-limited after 8 wrong attempts per 10 minutes; sessions last 12 hours.
@@ -106,7 +107,7 @@ No role hierarchy is required for auto reactions or the web panel — only chann
 | `GUILD_ID` | recommended | Server ID for the web panel channel list and clearing slash commands |
 | `DATA_DIR` | optional | Folder for `data/autoreactions.json`; defaults to `./data` |
 | `GEMINI_API_KEY` | optional | Gemini API key (from <https://aistudio.google.com/apikey>); enables `/ai` and `!ai`. `GOOGLE_API_KEY` also works as a fallback |
-| `GEMINI_MODEL` | optional | Gemini model for `/ai` and `!ai`; default `gemini-3.5-flash-lite` |
+| `GEMINI_MODEL` | optional | Default Gemini model for `/ai` and `!ai`; default `gemini-3.5-flash-lite`. Can be overridden live from the web panel (**AI model** section, saved in `data/settings.json`) |
 | `AUTO_REACT_ENABLED` | optional | Set `false` to turn off automatic reactions for the configured ping targets and keywords (default `true`) |
 | `BOT_STATUS` | optional | Bot status: `online` (default), `idle`, `dnd`, `invisible` |
 | `BOT_ACTIVITY_TYPE` | optional | Presence line type: `Watching` (default), `Playing`, `Listening`, `Competing`, `Streaming` (needs `BOT_ACTIVITY_URL`), `Custom` |
@@ -138,12 +139,12 @@ npm test
 | --- | --- |
 | `index.js` | Bot startup, `/ai` command registration, `!ai` + auto-reaction message handlers, web panel startup |
 | `config.js` | Environment config (token, guild, presence, auto-reaction rules, Gemini, web panel) |
-| `gemini.js` | Gemini API client (generateContent, errors, response parsing) |
+| `gemini.js` | Gemini API client (generateContent, live model switching, model listing, errors, response parsing) |
 | `ai-commands.js` | `/ai` slash command, `!ai` text command, permission-filtered channel context, member role profile, FAQ prompt, chat memory |
 | `server-faq.example.md` | Template for `data/server-faq.md` (server FAQ / facts for the AI) |
 | `autoreact.js` | Auto-reaction rule matching, emoji resolution, activity log and `data/autoreactions.json` |
-| `web.js` | Password-protected web panel server (send messages/embeds, auto-reaction API) |
+| `web.js` | Password-protected web panel server (send messages/embeds, auto-reaction API, AI model settings API) |
 | `public/` | Web panel HTML, CSS and JavaScript |
 | `presence.js` | Bot status/activity payload builder |
-| `store.js` | JSON file helpers |
+| `store.js` | JSON file helpers (auto-reaction rules, `data/settings.json`) |
 | `tests/` | `node --test` unit tests for auto reactions, web panel, presence, Gemini client, AI commands and config |

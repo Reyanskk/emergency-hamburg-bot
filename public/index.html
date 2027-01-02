@@ -6,7 +6,7 @@
     <meta name="robots" content="noindex, nofollow" />
     <title>Reaction Roles</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=1.14.0" />
+    <link rel="stylesheet" href="/styles.css?v=1.15.0" />
   </head>
   <body>
     <div class="ambient" aria-hidden="true">
@@ -179,11 +179,47 @@
           </details>
         </section>
 
+        <section class="card autoreact ai-model" aria-labelledby="ai-model-heading">
+          <div>
+            <h2 id="ai-model-heading">AI model</h2>
+            <p class="muted small">
+              Choose which Gemini model answers <code>/ai</code> and <code>!ai</code>.
+              Changes apply immediately and are saved for the next restart.
+            </p>
+          </div>
+
+          <form id="ai-model-form" class="rule-form" autocomplete="off" novalidate>
+            <div class="field field-wide">
+              <label for="ai-model-select">Available models</label>
+              <select id="ai-model-select" name="ai-model-select">
+                <option value="">Loading models…</option>
+              </select>
+            </div>
+            <div class="field field-wide">
+              <label for="ai-model-custom">Or enter a model ID</label>
+              <input
+                id="ai-model-custom"
+                name="ai-model-custom"
+                type="text"
+                maxlength="80"
+                placeholder="e.g. gemini-3.5-flash-lite"
+              />
+            </div>
+            <p id="ai-model-current" class="muted small field-wide"></p>
+            <p id="ai-model-error" class="error" role="alert" hidden></p>
+            <p id="ai-model-success" class="success" role="status" hidden></p>
+            <div class="actions field-wide">
+              <button id="ai-model-save" type="submit" class="primary">Save model</button>
+              <button id="ai-model-refresh" type="button" class="ghost">Refresh list</button>
+            </div>
+          </form>
+        </section>
+
         <p class="footnote muted small">
           Messages are sent by the bot account. Mentions are enabled only for users with an auto-reaction rule. You can send up to 20 messages per minute.
         </p>
       </section>
     </main>
-    <script src="/app.js?v=1.14.0"></script>
+    <script src="/app.js?v=1.15.0"></script>
   </body>
 </html>
