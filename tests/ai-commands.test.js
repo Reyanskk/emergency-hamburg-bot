@@ -19,6 +19,8 @@ const {
   extractPersonQueries,
   extractTagQueries,
   buildKnownMembersSection,
+  sanitizeAiReply,
+  knownMemberTag,
   createChatStore,
   chunkText,
   handleAiCommand,
@@ -976,12 +978,14 @@ test('buildMemberProfile includes the member display name and the prompt defuses
   member.user = { username: 'reyansktoo' };
   const profile = buildMemberProfile(guild, member);
   assert.match(profile, /- Name: "FND \| Rey"/);
+  assert.match(profile, /- Top role: "Moderator"/);
   assert.match(profile, /Roles \(highest first\): "Moderator", "Staff Team"/);
 
   const instruction = buildSystemInstruction(guild, { member });
   assert.match(instruction, /The member asking the question is a different person from you — never say the member is Bo/);
-  assert.match(instruction, /answer with their name from this profile/);
-  assert.match(instruction, /don't list their roles unless they ask/);
+  assert.match(instruction, /answer with their name and their single top role from this profile/);
+  assert.match(instruction, /never list their other roles/);
+  assert.match(instruction, /You're Rey, the Founder/);
 
   // Falls back to username, and skips the Name line when nothing is available.
   const usernameOnly = makeRoleGuild();
@@ -1032,19 +1036,19 @@ test('resolveKnownMembers builds a known-people section for Kyro, Rey and Ted', 
   assert.match(section, /what is CFD\\?/);
   assert.match(section, /this works for every tag/);
   assert.match(section, /never "You are X"/);
-  assert.match(section, /"FND \| Kyro" \(@almathepro24\) — top role: Founder/);
+  assert.match(section, /"FND \| Kyro" \(tag: FND\) — top role: Founder/);
   assert.doesNotMatch(section, /Foundership Team|Development Team/);
-  assert.match(section, /"FND \| Rey" \(@reyansktoo\)/);
+  assert.match(section, /"FND \| Rey" \(tag: FND\)/);
   assert.equal(buildKnownMembersSection([]), '');
   assert.deepEqual(await resolveKnownMembers(null, ['42']), []);
   assert.deepEqual(await resolveKnownMembers(guild, []), []);
 
   const instruction = buildSystemInstruction(guild, { member, knownMembers: known });
   assert.match(instruction, /use when asked who someone is, e\.g\. "who is Kyro\?"/);
-  assert.match(instruction, /Do not mention their role unless the member explicitly asks about roles/);
-  assert.match(instruction, /mention only their top role shown here/);
+  assert.match(instruction, /reply in ONE short sentence with their name and ONLY their top role/);
+  assert.match(instruction, /never list more than that one top role/);
   assert.match(instruction, /Say you're not sure if someone is not listed/);
-  assert.match(instruction, /"FND \| Kyro" \(@almathepro24\)/);
+  assert.match(instruction, /"FND \| Kyro" \(tag: FND\)/);
 });
 
 test('/ai and !ai pass known server people (Kyro) to Gemini', async () => {
@@ -1068,11 +1072,11 @@ test('/ai and !ai pass known server people (Kyro) to Gemini', async () => {
 
   const interaction = makeInteraction({ prompt: 'who is kyro', guild, member });
   await handleAiCommand(interaction, gemini, { chatStore: createChatStore(), knownUserIds });
-  assert.match(seen[0].systemInstruction, /"FND \| Kyro" \(@almathepro24\) — top role: Founder/);
+  assert.match(seen[0].systemInstruction, /"FND \| Kyro" \(tag: FND\) — top role: Founder/);
 
   const message = makeMessage({ content: '!ai who is kyro', guild, member });
   await handleAiPrefixMessage(message, gemini, { chatStore: createChatStore(), knownUserIds });
-  assert.match(seen[1].systemInstruction, /"FND \| Kyro" \(@almathepro24\) — top role: Founder/);
+  assert.match(seen[1].systemInstruction, /"FND \| Kyro" \(tag: FND\) — top role: Founder/);
 });
 
 
@@ -1167,12 +1171,12 @@ test('/ai and !ai look up whoever the member asks about, not only the configured
   await handleAiCommand(makeInteraction({ prompt: 'who is zed?', guild, member }), gemini, {
     chatStore: createChatStore(),
   });
-  assert.match(seen[0].systemInstruction, /"Zed" \(@zed_user\) — top role: Moderator/);
+  assert.match(seen[0].systemInstruction, /"Zed" — top role: Moderator/);
 
   await handleAiPrefixMessage(makeMessage({ content: '!ai who is zed?', guild, member }), gemini, {
     chatStore: createChatStore(),
   });
-  assert.match(seen[1].systemInstruction, /"Zed" \(@zed_user\) — top role: Moderator/);
+  assert.match(seen[1].systemInstruction, /"Zed" — top role: Moderator/);
 });
 
 
@@ -1198,7 +1202,7 @@ test('known members only expose their top meaningful role (junk roles like "." a
   const known = await resolveKnownMembers(guild, ['1412818956158242906']);
   assert.deepEqual(known[0].roles, ['Founder']);
   const section = buildKnownMembersSection(known);
-  assert.match(section, /"FND \| Kyro" \(@almathepro24\) — top role: Founder/);
+  assert.match(section, /"FND \| Kyro" \(tag: FND\) — top role: Founder/);
   assert.doesNotMatch(section, /Staff Team/);
   assert.doesNotMatch(section, /— top role: \./);
 });
@@ -1243,4 +1247,17 @@ test('resolvePeopleForPrompt finds any member by their display-name tag ("what i
   assert.deepEqual(names, ['CFD | Ted', 'CFD | Hamza']);
   assert.deepEqual(people[0].roles, ['Co Founder']);
   assert.equal(people.some((p) => p.roles.length > 1), false);
+});
+
+
+test('sanitizeAiReply strips invented user mentions and keeps plain names', () => {
+  assert.equal(
+    sanitizeAiReply('CFD is the tag for members like <@!1580987864345215147>Ted and <@123>Hamza.'),
+    'CFD is the tag for members like Ted and Hamza.',
+  );
+  assert.equal(sanitizeAiReply('Kyro is the Founder.'), 'Kyro is the Founder.');
+  assert.equal(sanitizeAiReply('  <@42>  '), '');
+  assert.equal(knownMemberTag('FND | Kyro'), 'FND');
+  assert.equal(knownMemberTag('CFD | Ted'), 'CFD');
+  assert.equal(knownMemberTag('Enola19912'), '');
 });
