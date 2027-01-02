@@ -31,6 +31,7 @@ If you are deploying fresh, see **[DEPLOY-WISPBYTE.md](DEPLOY-WISPBYTE.md)**.
 - **Reply with `.ai`:** replying to someone’s message with just `.ai` uses that message as the prompt (e.g. reply `.ai` to “where do I apply?” and the bot answers it). Reply `.ai <extra instruction>` to combine the quoted message with an instruction like “explain this simply”. Replying to the bot’s own answer with `.ai` continues the conversation from that answer. Only the immediate replied-to message is used; messages with only an embed use the embed’s title/description/fields, and messages with no readable text get a short usage hint.
 - The bot builds a live channel list from the server (categories, channel names, types, topics, `<#id>` mentions) and gives it to Gemini, so questions like “where do I apply?” or “where do I report someone?” get pointed at the right channel with a clickable mention.
 - **Permission-filtered:** the channel list is filtered to channels the asking member can actually **View Channel** in, so regular members never get staff-only channels leaked and staff members can still ask about staff channels.
+- **Role-aware answers:** the member's role names (highest first, @everyone excluded) and whether they can see restricted/staff channels are included in the prompt. Gemini is told to tailor answers to the member's role — e.g. point staff to staff channels they can see, and point regular members to applications/support/general channels instead. Role names are passed as data only (instructions inside role names are ignored). For `.ai`, the member is looked up from the guild cache/API if not attached to the message.
 - **FAQ / server facts:** add a `data/server-faq.md` file (copy `server-faq.example.md` and edit it) with your rules summary, application steps, appeal process, SSU info, etc. The bot loads it at startup and gives it to Gemini, so questions like “what is rule 4?” or “how do I appeal?” can be answered with your real process. Loaded at startup and capped at ~6000 characters; restart after editing. Without the file, only channels and topics are used.
 - **Chat memory:** follow-up messages keep context per user and per channel (last 8 exchanges). Memory is kept in RAM for 2 hours after the last message and resets on bot restart.
 - Answers longer than 2000 characters are split across multiple messages. Mentions in AI output are disabled so it cannot ping roles or `@everyone`.
@@ -134,7 +135,7 @@ npm test
 | `index.js` | Bot startup, `/ai` command registration, `.ai` + auto-reaction message handlers, web panel startup |
 | `config.js` | Environment config (token, guild, presence, auto-reaction rules, Gemini, web panel) |
 | `gemini.js` | Gemini API client (generateContent, errors, response parsing) |
-| `ai-commands.js` | `/ai` slash command, `.ai` text command, permission-filtered channel context, FAQ prompt, chat memory |
+| `ai-commands.js` | `/ai` slash command, `.ai` text command, permission-filtered channel context, member role profile, FAQ prompt, chat memory |
 | `server-faq.example.md` | Template for `data/server-faq.md` (server FAQ / facts for the AI) |
 | `autoreact.js` | Auto-reaction rule matching, emoji resolution, activity log and `data/autoreactions.json` |
 | `web.js` | Password-protected web panel server (send messages/embeds, auto-reaction API) |

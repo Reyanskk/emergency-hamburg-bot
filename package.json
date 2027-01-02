@@ -1,6 +1,6 @@
 {
   "name": "emergency-hamburg-bot",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "TRP auto-reaction ping bot and web panel",
   "main": "index.js",
   "scripts": {
