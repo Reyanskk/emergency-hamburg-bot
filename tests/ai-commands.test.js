@@ -979,7 +979,8 @@ test('buildMemberProfile includes the member display name and the prompt defuses
 
   const instruction = buildSystemInstruction(guild, { member });
   assert.match(instruction, /The member asking the question is a different person from you — never say the member is Bo/);
-  assert.match(instruction, /answer about them using their name and roles from this profile/);
+  assert.match(instruction, /answer with their name from this profile/);
+  assert.match(instruction, /don't list their roles unless they ask/);
 
   // Falls back to username, and skips the Name line when nothing is available.
   const usernameOnly = makeRoleGuild();
@@ -1022,12 +1023,13 @@ test('resolveKnownMembers builds a known-people section for Kyro, Rey and Ted', 
     known.map((entry) => entry.name),
     ['FND | Rey', 'FND | Kyro'],
   );
-  assert.deepEqual(known[1].roles, ['Founder', 'Foundership Team', 'Development Team']);
+  assert.deepEqual(known[1].roles, ['Founder']);
   assert.equal(known[1].username, 'almathepro24');
 
   const section = buildKnownMembersSection(known);
   assert.match(section, /Server members you can identify/);
-  assert.match(section, /"FND \| Kyro" \(@almathepro24\) — roles: Founder, Foundership Team, Development Team/);
+  assert.match(section, /"FND \| Kyro" \(@almathepro24\) — top role: Founder/);
+  assert.doesNotMatch(section, /Foundership Team|Development Team/);
   assert.match(section, /"FND \| Rey" \(@reyansktoo\)/);
   assert.equal(buildKnownMembersSection([]), '');
   assert.deepEqual(await resolveKnownMembers(null, ['42']), []);
@@ -1035,7 +1037,9 @@ test('resolveKnownMembers builds a known-people section for Kyro, Rey and Ted', 
 
   const instruction = buildSystemInstruction(guild, { member, knownMembers: known });
   assert.match(instruction, /use when asked who someone is, e\.g\. "who is Kyro\?"/);
-  assert.match(instruction, /say you're not sure if someone is not listed/);
+  assert.match(instruction, /Do not mention their role unless the member explicitly asks about roles/);
+  assert.match(instruction, /mention only their top role shown here/);
+  assert.match(instruction, /Say you're not sure if someone is not listed/);
   assert.match(instruction, /"FND \| Kyro" \(@almathepro24\)/);
 });
 
@@ -1060,11 +1064,11 @@ test('/ai and !ai pass known server people (Kyro) to Gemini', async () => {
 
   const interaction = makeInteraction({ prompt: 'who is kyro', guild, member });
   await handleAiCommand(interaction, gemini, { chatStore: createChatStore(), knownUserIds });
-  assert.match(seen[0].systemInstruction, /"FND \| Kyro" \(@almathepro24\) — roles: Founder/);
+  assert.match(seen[0].systemInstruction, /"FND \| Kyro" \(@almathepro24\) — top role: Founder/);
 
   const message = makeMessage({ content: '!ai who is kyro', guild, member });
   await handleAiPrefixMessage(message, gemini, { chatStore: createChatStore(), knownUserIds });
-  assert.match(seen[1].systemInstruction, /"FND \| Kyro" \(@almathepro24\) — roles: Founder/);
+  assert.match(seen[1].systemInstruction, /"FND \| Kyro" \(@almathepro24\) — top role: Founder/);
 });
 
 
@@ -1159,10 +1163,38 @@ test('/ai and !ai look up whoever the member asks about, not only the configured
   await handleAiCommand(makeInteraction({ prompt: 'who is zed?', guild, member }), gemini, {
     chatStore: createChatStore(),
   });
-  assert.match(seen[0].systemInstruction, /"Zed" \(@zed_user\) — roles: Moderator/);
+  assert.match(seen[0].systemInstruction, /"Zed" \(@zed_user\) — top role: Moderator/);
 
   await handleAiPrefixMessage(makeMessage({ content: '!ai who is zed?', guild, member }), gemini, {
     chatStore: createChatStore(),
   });
-  assert.match(seen[1].systemInstruction, /"Zed" \(@zed_user\) — roles: Moderator/);
+  assert.match(seen[1].systemInstruction, /"Zed" \(@zed_user\) — top role: Moderator/);
+});
+
+
+test('known members only expose their top meaningful role (junk roles like "." are skipped)', async () => {
+  const { guild } = makeRoleGuild();
+  const kyro = {
+    id: '1412818956158242906',
+    displayName: 'FND | Kyro',
+    user: { username: 'almathepro24' },
+    roles: {
+      cache: new Map([
+        ['rk0', { id: 'rk0', name: '.', position: 99 }],
+        ['rkx', { id: 'rkx', name: '----------', position: 90 }],
+        ['rk1', { id: 'rk1', name: 'Founder', position: 82 }],
+        ['rk2', { id: 'rk2', name: 'Staff Team', position: 70 }],
+      ]),
+    },
+  };
+  guild.members = {
+    cache: new Map([['1412818956158242906', kyro]]),
+    fetch: async () => kyro,
+  };
+  const known = await resolveKnownMembers(guild, ['1412818956158242906']);
+  assert.deepEqual(known[0].roles, ['Founder']);
+  const section = buildKnownMembersSection(known);
+  assert.match(section, /"FND \| Kyro" \(@almathepro24\) — top role: Founder/);
+  assert.doesNotMatch(section, /Staff Team/);
+  assert.doesNotMatch(section, /— top role: \./);
 });
